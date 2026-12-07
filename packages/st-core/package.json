@@ -1,0 +1,15 @@
+{
+  "name": "@yume/st-core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Backend engine reuse dari SillyTavern (AGPL-3.0). Sinkron via scripts/sync-core.mjs.",
+  "license": "AGPL-3.0",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "sync": "node ../../scripts/sync-core.mjs"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "yume-sillytavern",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "tauri": "tauri",
+    "sync:core": "node scripts/sync-core.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:e2e": "node scripts/e2e-architect.mjs",
+    "test:ab": "node scripts/ab-test.mjs",
+    "test:speakers": "node scripts/validate-speakers.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1182.0",
+    "gpt-tokenizer": "^4.1.2",
+    "lucide-vue-next": "^0.460.0",
+    "nuxt": "^3.14.0",
+    "pg": "^8.13.1",
+    "redis": "^4.7.0",
+    "vue": "latest",
+    "vue-router": "latest"
+  },
+  "devDependencies": {
+    "@nuxtjs/tailwindcss": "^6.12.0",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/node": "^26.6.11"
+  }
+}
