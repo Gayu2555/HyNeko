@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 .yume-secret
-
+.env.example
 # Third-party backend hasil sync
 packages/st-core/vendor/
 
