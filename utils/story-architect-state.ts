@@ -6,7 +6,7 @@
 import { reactive, ref } from 'vue'
 // @ts-ignore - pure JS metadata shared with the server engine
 import { STORY_STAGES, emptyStageData, normalizeBible, normalizeStageData } from '~~/packages/st-core/src/index.js'
-import type { StoryIssue, StorySuggestion } from './useApi'
+import type { StoryIssue, StorySuggestion } from '~/composables/api/shared'
 
 export const STORAGE_KEY = 'yume_story_architect_v1'
 

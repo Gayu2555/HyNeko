@@ -162,6 +162,17 @@ export async function handleGenerate(event: any, user = 'default') {
     },
     // Faktor koreksi tokenizer per provider di fitHistory.
     provider,
+    // Konteks makro server: {{user}} dari nama pemain/akun, {{persona}} dari
+    // persona prompt, {{charDescription}} dari kartu. Sebelumnya tidak pernah
+    // diteruskan sehingga {{user}} selalu jatuh ke default "User".
+    macros: {
+      char: String(prompt.character?.name || ''),
+      user: String(prompt.userName || (event.context as any)?.yumeAccount?.username || 'User'),
+      persona: String(prompt.personaDescription || ''),
+      charDescription: String(prompt.character?.description || ''),
+      vars: {},
+      ...(prompt.macros && typeof prompt.macros === 'object' ? prompt.macros : {}),
+    },
   })
 
   if (built.context) {
@@ -174,9 +185,9 @@ export async function handleGenerate(event: any, user = 'default') {
     try { resolvedApiKey = await getApiKey(user, provider) } catch { /* DB/key belum siap */ }
   }
 
-  const convertProvider = provider === 'anthropic-compatible' ? 'claude' : provider
+  // convertPrompt menormalisasi alias/casing sendiri; tanpa peta ad-hoc.
   const converted = !isOpenAICompatible(provider)
-    ? convertPrompt(convertProvider, built.messages, { useSystemPrompt: true, tools })
+    ? convertPrompt(provider, built.messages, { useSystemPrompt: true, tools })
     : { messages: built.messages, ...(tools ? { tools } : {}) }
 
   // Stop preset instruct (mis. <|eot_id|> llama3, <|im_end|> chatml):

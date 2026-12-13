@@ -33,13 +33,17 @@ export { DEFAULT_PROMPT_BLOCKS };
  * @property {object} [macros]
  */
 
-function renderBlockContent(block, placeholders, macros) {
+function renderBlockContent(block, placeholders, macros, skipMacroExpand = false) {
     let content = block.content || '';
     for (const [key, value] of Object.entries(placeholders)) {
         // Ganti via fungsi replacer: nilai tidak pernah ditafsirkan sebagai
         // pola khusus $ ($$, $&, $', $`) oleh String.replace.
         content = content.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => value);
     }
+    // Pass estimasi (skipMacroExpand): JANGAN eksekusi makro sama sekali —
+    // {{setvar}}/{{roll}}/{{random}} tidak boleh berjalan dua kali
+    // (sekali untuk hitung token, sekali untuk kirim) dengan nilai berbeda.
+    if (skipMacroExpand) return content.trim();
     // Expand makro SEKALI di sini (render akhir blok). Konteks placeholder
     // (managerCtx) harus MENTAH — jangan expand sebelum substitusi, agar
     // {{random}}/{{roll}}/{{setvar}} hanya dievaluasi satu kali.
@@ -50,9 +54,12 @@ function renderBlockContent(block, placeholders, macros) {
  * Render blok menjadi section per blok (untuk breakdown token).
  * @param {PromptBlock[]} blocks
  * @param {PromptManagerContext} ctx
+ * @param {object} [options]
+ * @param {boolean} [options.skipMacroExpand] - true untuk pass estimasi budget (tanpa efek samping makro).
  * @returns {{id:string,name:string,role:string,messages:import('./prompt-builder.js').ChatMessage[]}[]}
  */
- export function renderPromptManagerParts(blocks, ctx = {}) {
+ export function renderPromptManagerParts(blocks, ctx = {}, options = {}) {
+    const skipMacroExpand = options.skipMacroExpand === true;
     const chatBlock = blocks.find((block) => block.id === 'history');
 
     if (!chatBlock || chatBlock.enabled === false) {
@@ -92,7 +99,7 @@ function renderBlockContent(block, placeholders, macros) {
             continue;
         }
 
-        const content = renderBlockContent(block, placeholders, macros);
+        const content = renderBlockContent(block, placeholders, macros, skipMacroExpand);
         sections.push({
             id: block.id,
             name: block.name || block.id,

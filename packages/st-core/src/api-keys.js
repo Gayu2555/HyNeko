@@ -2,16 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { deleteDoc, getDoc, listDocs, saveDoc } from './store.js';
+// Satu normalisasi provider kanonik (alias + validasi) — tidak ada peta kedua.
+import { normalizeProviderKey } from './providers.js';
 
 const SECRET_FILE = path.resolve(process.cwd(), '.yume-secret');
-const PROVIDERS = new Set(['openai', 'openai-compatible', 'claude', 'anthropic-compatible', 'gemini', 'cohere', 'mistral', 'xai', 'openrouter', 'deepseek', 'router']);
 
 function normalizeProvider(provider) {
-    const value = String(provider || '').toLowerCase();
-    if (value === 'anthropic') return 'claude';
-    if (value === 'google') return 'gemini';
-    if (!PROVIDERS.has(value)) throw new Error(`provider tidak didukung: ${value || '(kosong)'}`);
-    return value;
+    return normalizeProviderKey(provider);
 }
 
 function getSecret() {

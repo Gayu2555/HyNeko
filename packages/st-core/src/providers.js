@@ -7,6 +7,17 @@ const ALIASES = {
 
 const NATIVE = new Set(['claude', 'gemini', 'cohere']);
 
+/**
+ * Provider yang DIDUKUNG resmi (kanonik). ai21 didukung penuh sebagai
+ * OpenAI-compatible (endpoint /v1/chat/completions + tools diteruskan).
+ * openai-compatible/router adalah penanda proxy tanpa base default.
+ */
+export const SUPPORTED_PROVIDERS = [
+    'openai', 'openai-compatible', 'claude', 'gemini', 'cohere',
+    'mistral', 'xai', 'ai21', 'deepseek', 'openrouter', 'router',
+];
+const SUPPORTED = new Set(SUPPORTED_PROVIDERS);
+
 const DEFAULT_BASES = {
     openai: 'https://api.openai.com/v1',
     claude: 'https://api.anthropic.com/v1',
@@ -14,13 +25,53 @@ const DEFAULT_BASES = {
     cohere: 'https://api.cohere.com',
     mistral: 'https://api.mistral.ai/v1',
     xai: 'https://api.x.ai/v1',
+    ai21: 'https://api.ai21.com',
     deepseek: 'https://api.deepseek.com/v1',
     openrouter: 'https://openrouter.ai/api/v1',
 };
 
+/**
+ * Normalisasi provider KANONIK tunggal (dipakai converter, upstream,
+ * BYOK, dan handler — tidak ada peta alias kedua di tempat lain).
+ * - trim + lowercase + alias (anthropic→claude, google→gemini).
+ * - `anthropic-compatible` dinormalisasi ke claude untuk converter/upstream;
+ *   lapisan BYOK/handler yang butuh membedakan proxy membacanya sebelum
+ *   normalisasi.
+ * - Kosong → openai.
+ * @param {string} provider
+ * @returns {string} nama kanonik (dijamin ada di SUPPORTED_PROVIDERS)
+ * @throws {Error} bila provider tidak dikenal (pesan jelas, bukan fallback diam)
+ */
+export function normalizeProvider(provider) {
+    const raw = String(provider || '').trim().toLowerCase();
+    if (!raw) return 'openai';
+    const name = ALIASES[raw] || raw;
+    if (!SUPPORTED.has(name)) {
+        throw new Error(
+            `provider tidak dikenal: "${provider}" (yang didukung: ${SUPPORTED_PROVIDERS.join(', ')})`,
+        );
+    }
+    return name;
+}
+
+/**
+ * Normalisasi kunci penyimpanan BYOK: sama kanoniknya, TETAPI penanda
+ * proxy (`anthropic-compatible`, `openai-compatible`, `router`) dipertahankan
+ * sebagai kunci berbeda dari native-nya — key untuk proxy Anthropic tidak
+ * boleh tertukar dengan key Anthropic resmi.
+ * @param {string} provider
+ * @returns {string}
+ * @throws {Error} bila tidak dikenal
+ */
+export function normalizeProviderKey(provider) {
+    const raw = String(provider || '').trim().toLowerCase();
+    if (!raw) throw new Error('provider wajib diisi');
+    if (raw === 'anthropic-compatible' || raw === 'openai-compatible' || raw === 'router') return raw;
+    return normalizeProvider(raw);
+}
+
 function normalize(provider) {
-    const name = String(provider || 'openai').toLowerCase();
-    return ALIASES[name] || name;
+    return normalizeProvider(provider);
 }
 
 function trimBase(baseUrl) {
@@ -32,11 +83,13 @@ function hasApiVersion(base) {
 }
 
 export function resolveBaseUrl(provider, baseUrl) {
-    const raw = String(provider || '').toLowerCase();
+    const raw = String(provider || '').trim().toLowerCase();
     const base = trimBase(baseUrl);
     if (base) return base;
+    // Proxy tanpa base default: wajib custom_url dari pengguna.
     if (raw === 'anthropic-compatible' || raw === 'openai-compatible' || raw === 'router') return '';
-    return DEFAULT_BASES[normalize(provider)] || '';
+    // normalizeProvider melempar untuk provider tak dikenal (error jelas).
+    return DEFAULT_BASES[normalizeProvider(provider)] || '';
 }
 
 function withV1(base) {

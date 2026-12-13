@@ -140,9 +140,9 @@ async function collectStream(body: ReadableStream<Uint8Array>, kind: string) {
 }
 
 export async function completeTextResult(settings: LlmSettings, messages: { role: string; content: string }[]): Promise<LlmResult> {
-  const convertProvider = settings.provider === 'anthropic-compatible' ? 'claude' : settings.provider
+  // convertPrompt menormalisasi alias/casing sendiri; tanpa peta ad-hoc.
   const converted = !isOpenAICompatible(settings.provider)
-    ? convertPrompt(convertProvider, messages as any, { useSystemPrompt: true })
+    ? convertPrompt(settings.provider, messages as any, { useSystemPrompt: true })
     : { messages }
 
   const requestInput = {

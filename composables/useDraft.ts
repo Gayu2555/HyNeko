@@ -1,3 +1,10 @@
+export interface PlotQuestDraft {
+  title: string
+  stakes: string
+  /** Tahapan satu per baris; engine memakainya sebagai urutan progresi quest. */
+  stagesText: string
+}
+
 export interface PlotDraft {
   title: string
   description: string
@@ -31,6 +38,8 @@ export interface PlotDraft {
   examples: string
   /** Catatan untuk pengguna lain. */
   creatorComments: string
+  /** Quest deklaratif: HANYA quest yang dideklarasikan di sini yang hidup di world engine. */
+  quests?: PlotQuestDraft[]
 }
 
 export const usePlotDraft = () =>
@@ -45,6 +54,7 @@ export const usePlotDraft = () =>
     coverImage: '', headline: '',
     aboutFlags: { customIntro: false, showExamples: false, creatorComments: false },
     customIntro: '', examples: '', creatorComments: '',
+    quests: [],
   }))
 
 export const draftLength = (d: PlotDraft) =>

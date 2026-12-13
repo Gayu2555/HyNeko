@@ -64,6 +64,7 @@ function pickAvatar(index: number) {
 // Cropper sebelum upload foto karakter (1:1).
 const cropOpen = ref(false)
 const cropSrc = ref('')
+const cropSourceType = ref('')
 
 function onAvatarFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -72,6 +73,7 @@ function onAvatarFile(event: Event) {
   if (!file) return
   if (!props.data?.characters?.[pendingAvatarIndex]) return
   cropSrc.value = URL.createObjectURL(file)
+  cropSourceType.value = file.type || ''
   cropOpen.value = true
 }
 
@@ -409,6 +411,7 @@ const areaClass = 'w-full resize-none rounded-lg border border-line bg-card px-2
       <ImageCropper
         v-if="cropOpen && cropSrc"
         :src="cropSrc"
+        :source-type="cropSourceType"
         :aspect="1"
         :max-size="800"
         title="Crop foto karakter"

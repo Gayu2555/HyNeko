@@ -153,6 +153,7 @@ function pickCharacterAvatar(index: number) {
 // Cropper sebelum upload foto karakter (1:1).
 const cropOpen = ref(false)
 const cropSrc = ref('')
+const cropSourceType = ref('')
 const cropTarget = ref<{ kind: 'character'; index: number } | { kind: 'cover' } | null>(null)
 const cropAspect = computed(() => (cropTarget.value?.kind === 'cover' ? 0.75 : 1))
 const cropTitle = computed(() => (cropTarget.value?.kind === 'cover' ? 'Crop cover' : 'Crop foto karakter'))
@@ -161,6 +162,7 @@ const cropMaxSize = computed(() => (cropTarget.value?.kind === 'cover' ? 1200 : 
 function openCropper(file: File, target: { kind: 'character'; index: number } | { kind: 'cover' }) {
   cropTarget.value = target
   cropSrc.value = URL.createObjectURL(file)
+  cropSourceType.value = file.type || ''
   cropOpen.value = true
 }
 
@@ -366,7 +368,9 @@ onMounted(async () => {
     customIntro: String(doc.customIntro || ''),
     examples: String(doc.examples || ''),
     creatorComments: String(doc.creatorComments || ''),
+    quests: Array.isArray(doc.quests) ? doc.quests : d.value.quests,
   }
+  questDrafts.value = draftsFromQuests(d.value.quests || [])
   loadEpisode(d.value.episode)
   ensureAllCharacterAvatars()
   ensureMediaUrls()
@@ -401,6 +405,32 @@ const toggleBook = (t: string) => {
 const addCharacter = () => d.value.characters.push({ name: '', images: 0 })
 const removeCharacter = (i: number) => d.value.characters.length > 1 && d.value.characters.splice(i, 1)
 
+// Quest deklaratif editor: state lokal (termasuk quest berjudul kosong
+// yang sedang diketik), dikonversi ke format engine hanya saat simpan.
+// Hanya quest BERJUDUL yang disimpan; engine tidak mengarang sisanya.
+const questDrafts = ref<{ title: string; stakes: string; stagesText: string }[]>([])
+
+function questsFromDrafts() {
+  return questDrafts.value
+    .map((q) => ({
+      title: q.title.trim().slice(0, 80),
+      stakes: q.stakes.trim().slice(0, 240),
+      stages: q.stagesText.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 12),
+    }))
+    .filter((q) => q.title)
+}
+
+function draftsFromQuests(list: any[]) {
+  return (Array.isArray(list) ? list : []).map((q: any) => ({
+    title: String(q?.title || ''),
+    stakes: String(q?.stakes || ''),
+    stagesText: Array.isArray(q?.stages) ? q.stages.join('\n') : String(q?.stages || ''),
+  }))
+}
+
+const addQuest = () => questDrafts.value.push({ title: '', stakes: '', stagesText: '' })
+const removeQuest = (i: number) => questDrafts.value.splice(i, 1)
+
 function docMeta(published = false) {
   return {
     id: docId.value,
@@ -417,7 +447,7 @@ function markSaved(updatedAt?: number) {
 async function saveDraft() {
   if (!canSave.value) return
   try {
-    const result = await saveDoc('plot', docId.value, { ...d.value, ...docMeta(false) }, baseUpdatedAt.value || undefined)
+    const result = await saveDoc('plot', docId.value, { ...d.value, quests: questsFromDrafts(), ...docMeta(false) }, baseUpdatedAt.value || undefined)
     if (result?.updatedAt) {
       baseUpdatedAt.value = result.updatedAt
       markSaved(result.updatedAt)
@@ -430,7 +460,7 @@ async function saveDraft() {
 async function publish() {
   if (!canPublish.value) return
   try {
-    const result = await saveDoc('plot', docId.value, { ...d.value, ...docMeta(true) }, baseUpdatedAt.value || undefined)
+    const result = await saveDoc('plot', docId.value, { ...d.value, quests: questsFromDrafts(), ...docMeta(true) }, baseUpdatedAt.value || undefined)
     if (result?.updatedAt) {
       baseUpdatedAt.value = result.updatedAt
       markSaved(result.updatedAt)
@@ -573,6 +603,29 @@ function openTab(name: Tab) {
           </div>
           <button class="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line py-3 text-sm text-muted" @click="addCharacter"><Plus :size="16" /> Add character</button>
           <input ref="avatarInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" class="hidden" @change="onCharacterAvatar" />
+
+          <!-- Quest deklaratif: HANYA quest yang ditulis di sini yang hidup
+               di world engine (director tidak mengarang quest).
+               Tahapan satu per baris = urutan progresi. -->
+          <h2 class="pt-2 text-base font-bold">Quests</h2>
+          <p class="text-xs text-muted">Tulis quest yang boleh dijalankan cerita. Kosongkan bila tidak ada — engine tidak akan mengarang quest baru.</p>
+          <div v-for="(q, i) in questDrafts" :key="i" class="space-y-4 rounded-2xl bg-card p-4">
+            <div class="flex items-center justify-between text-sm font-bold">
+              Quest <span class="cursor-pointer text-xs font-normal text-muted" @click="removeQuest(i)">Remove</span>
+            </div>
+            <FormField v-model="q.title" label="Title" placeholder="Find the sunken bell" :max="60" />
+            <FormField v-model="q.stakes" label="Stakes" placeholder="The harbor floods if the bell stays silent" :max="160" />
+            <label class="block">
+              <span class="mb-2 block text-sm font-bold">Stages <span class="font-normal text-muted">(satu per baris)</span></span>
+              <textarea
+                v-model="q.stagesText"
+                rows="4"
+                placeholder="Investigate the disturbance&#10;Choose a side&#10;Confront the source"
+                class="w-full resize-y rounded-xl border border-line bg-panel px-4 py-3 text-sm outline-none focus:border-brand"
+              />
+            </label>
+          </div>
+          <button class="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line py-3 text-sm text-muted" @click="addQuest"><Plus :size="16" /> Add quest</button>
         </template>
 
         <!-- SOURCEBOOK -->
@@ -838,6 +891,7 @@ function openTab(name: Tab) {
       <ImageCropper
         v-if="cropOpen && cropSrc"
         :src="cropSrc"
+        :source-type="cropSourceType"
         :aspect="cropAspect"
         :max-size="cropMaxSize"
         :title="cropTitle"

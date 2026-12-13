@@ -65,6 +65,7 @@ onBeforeUnmount(() => {
 const cropOpen = ref(false)
 const cropSlot = ref<'avatar' | 'banner'>('avatar')
 const cropSrc = ref('')
+const cropSourceType = ref('')
 const cropAspect = computed(() => (cropSlot.value === 'avatar' ? 1 : 3))
 const cropTitle = computed(() => (cropSlot.value === 'avatar' ? 'Crop avatar' : 'Crop banner'))
 
@@ -79,6 +80,7 @@ function pick(e: Event, key: 'avatar' | 'banner') {
   }
   cropSlot.value = key
   cropSrc.value = URL.createObjectURL(file)
+  cropSourceType.value = file.type || ''
   cropOpen.value = true
 }
 
@@ -254,6 +256,7 @@ async function save() {
       <ImageCropper
         v-if="cropOpen && cropSrc"
         :src="cropSrc"
+        :source-type="cropSourceType"
         :aspect="cropAspect"
         :title="cropTitle"
         @confirm="onCropConfirm"

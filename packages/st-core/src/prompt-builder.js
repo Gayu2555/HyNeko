@@ -180,15 +180,18 @@ export function buildChatPrompt(input = {}) {
 
     // Teks untuk pemindaian world info dinamis.
     const lastUser = [...chatHistory].reverse().find((m) => m.role === 'user');
+    // Scan world-info: bagian dari PESAN USER hanya boleh makro allowlist
+    // (char/user/roll) — {{setvar}} di pesan terakhir tidak boleh termutasi
+    // ke vars bersama lalu memengaruhi blok system sesudahnya. Bagian
+    // server/plot (kartu, scene, world, NPC) tetap expand penuh.
     const scanText = [
-    lastUser?.content,
-    character.description,
-    character.scenario,
-    sceneCapped,
-    worldStateText,
-    npcDossiers
+    expandHistoryContent(lastUser?.content || '', macroCtx),
+    ex(character.description, macroCtx),
+    ex(character.scenario, macroCtx),
+    ex(sceneCapped, macroCtx),
+    ex(worldStateText, macroCtx),
+    ex(npcDossiers, macroCtx),
 ].filter(Boolean)
-    .map((s) => ex(s, macroCtx))
     .join('\n');
 
     const wiOptions = { ...worldInfoDynamic };
@@ -308,8 +311,12 @@ export function buildChatPrompt(input = {}) {
     };
 
     /** @type {{id:string,name:string,role:string,messages:ChatMessage[]}[]} */
+    // Pass budget jalur manager: estimasi dari teks placeholder-mentah
+    // TANPA mengeksekusi makro (skipMacroExpand) — render final di bawah
+    // yang meng-expand SEKALI. Tanpa ini {{setvar}}/{{roll}} berjalan dua
+    // kali per request (hitung + kirim) dengan nilai berbeda.
     const baseSections = hasManager
-        ? renderPromptManagerParts(promptManager, managerCtx([])).filter((section) => section.role !== 'chat')
+        ? renderPromptManagerParts(promptManager, managerCtx([]), { skipMacroExpand: true }).filter((section) => section.role !== 'chat')
         : buildBaseWithoutManager();
 
     /** @type {ChatMessage[]} */
@@ -349,10 +356,18 @@ export function buildChatPrompt(input = {}) {
 
     /** @type {ChatMessage[]} */
     let messages;
+    /** Peta konten final -> id section (untuk breakdown jalur manager). */
+    const managerSectionByContent = new Map();
     if (hasManager) {
         // Pesan chat sudah final (terexpand + terfit); blok chat manager
-        // meneruskannya apa adanya.
-        messages = renderPromptManager(promptManager, managerCtx(fit.messages));
+        // meneruskannya apa adanya. Render final memakai parts agar
+        // breakdown bisa mengklasifikasi per id blok asli (director, dst)
+        // dari teks FINAL ter-expand — bukan pass estimasi yang mentah.
+        const finalSections = renderPromptManagerParts(promptManager, managerCtx(fit.messages));
+        for (const section of finalSections) {
+            for (const m of section.messages) managerSectionByContent.set(m.content, section.id);
+        }
+        messages = finalSections.flatMap((section) => section.messages);
         if (injectSummary) messages.unshift(summaryMessage);
         if (repetitionMessage) messages.unshift(repetitionMessage);
         if (openingMessage) messages.unshift(openingMessage);
@@ -411,11 +426,11 @@ export function buildChatPrompt(input = {}) {
         // jalur biasa, kontennya sudah ter-expand — cocokkan juga bentuk itu).
         const rawContent = m.content;
         if (hasManager) {
-            // Blok chat manager meneruskan pesan fit apa adanya (expand di
-            // render), jadi konten ter-expand cocok dengan salah satu fit
-            // yang juga sudah diexpand dengan macroCtx yang sama.
-            const fitted = fit.messages.find((h) => h.role === m.role);
-            if (fitted && ex(fitted.content, macroCtx) === rawContent) return 'history';
+            // Pesan fit SUDAH ter-expand (fit-setelah-expand) dan blok chat
+            // manager meneruskannya apa adanya — jadi cocokkan konten final
+            // terhadap SELURUH pesan terfit (bukan hanya yang pertama per
+            // role, yang membuat pesan kedua+ ber-role sama hilang ke 'other').
+            if ((m.role === 'user' || m.role === 'assistant') && historyContents.has(rawContent)) return 'history';
             return null;
         }
         if (historyContents.has(rawContent)) return 'history';
@@ -434,10 +449,12 @@ export function buildChatPrompt(input = {}) {
             const label = classify(m);
             if (label) breakdown[label] = (breakdown[label] || 0) + tokens;
             else {
-                // Sisa pesan system dari baseSections: beri label section-nya
-                // bila konten cocok persis dengan sebuah section.
-                const section = baseSections.find((s) => s.messages.some((sm) => sm.content === m.content));
-                const key = section ? section.id : 'other';
+                // Sisa pesan: jalur manager memakai peta section dari render
+                // FINAL; jalur tanpa-manager mencocokkan ke baseSections.
+                const sectionId = hasManager
+                    ? managerSectionByContent.get(m.content)
+                    : baseSections.find((s) => s.messages.some((sm) => sm.content === m.content))?.id;
+                const key = sectionId || 'other';
                 breakdown[key] = (breakdown[key] || 0) + tokens;
             }
         }

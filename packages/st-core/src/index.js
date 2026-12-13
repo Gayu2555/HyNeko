@@ -42,7 +42,7 @@ export { applyStateUpdates, parseStateBlock, stripStateBlock, trimNarration, dyn
 export { mentionsName } from './scene-utils.js';
 
 // --- Providers & repetition & discovery ---
-export { resolveBaseUrl, isOpenAICompatible, isSamplingFieldError, buildUpstreamRequest, createStreamNormalizer } from './providers.js';
+export { resolveBaseUrl, isOpenAICompatible, isSamplingFieldError, buildUpstreamRequest, createStreamNormalizer, normalizeProvider, normalizeProviderKey, SUPPORTED_PROVIDERS } from './providers.js';
 export { firstSentence, similarity, isNearDuplicate, hasRepeatedOpening, pickOpeningDirective, dedupeHistory, buildRepetitionHint } from './repetition-guard.js';
 export {
   parseCount, normalizeTags, parseQuery, matchScore, storyTimestamp,

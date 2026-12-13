@@ -16,6 +16,9 @@ import { createStreamApi } from './api/stream'
 import { getSharedState, loadBlocks, stripReasoningText, type ContextUsage, type SharedApiState, type WorldStateView } from './api/shared'
 
 export { stripReasoningText } from './api/shared'
+
+// Guard sekali-pasang untuk watcher cache sesi (module-level, bukan per-panggilan).
+let sessionCacheWatchInstalled = false
 export type {
   AccountUser,
   ArchitectResult,
@@ -63,10 +66,15 @@ export function useApi() {
 
   // Cache gambar terikat sesi: setelah login/logout, URL cache milik
   // pengguna sebelumnya tidak boleh terbaca pengguna berikutnya.
+  // Watcher didaftarkan SEKALI (guard module-level): useApi() dipanggil
+  // juga di luar setup (useAuth), dan watch tanpa scope akan menumpuk.
   const account = useState<{ id: string } | null>('auth-account', () => null)
-  watch(account, (value) => {
-    resetObjectCacheForSession(value?.id || '')
-  })
+  if (!sessionCacheWatchInstalled) {
+    sessionCacheWatchInstalled = true
+    watch(account, (value) => {
+      resetObjectCacheForSession(value?.id || '')
+    })
+  }
 
   return {
     base,

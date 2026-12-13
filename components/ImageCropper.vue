@@ -8,6 +8,9 @@
 const props = withDefaults(defineProps<{
   /** Object URL file yang dipilih, atau URL gambar mana pun. */
   src: string
+  /** Tipe MIME file asli (mis. 'image/png') — dipakai untuk format output.
+   *  Object URL blob tidak punya ekstensi, jadi regex URL saja selalu JPEG. */
+  sourceType?: string
   /** Rasio aspek area crop (lebar/tinggi): 1 avatar, 3 banner, 0.75 cover. */
   aspect?: number
   /** Ukuran output maks pada sisi panjang (px). */
@@ -173,7 +176,11 @@ async function confirmCrop() {
   if (!ctx) return
   ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, canvas.width, canvas.height)
 
-  const isPng = /\.png($|\?)/i.test(props.src)
+  // Format dari tipe file ASLI bila diberikan; fallback regex ekstensi
+  // hanya bila src adalah URL biasa (bukan blob).
+  const isPng = props.sourceType
+    ? props.sourceType === 'image/png'
+    : /\.png($|\?)/i.test(props.src)
   const mime = isPng ? 'image/png' : 'image/jpeg'
   const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.92))
   if (!blob) return

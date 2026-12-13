@@ -471,8 +471,14 @@ async function restoreSnapshot(entry: { id: string }) {
   })
   if (!ok) return
   messages.value = list
+  // Ringkasan lama tidak lagi relevan dengan pesan hasil pulihan: reset
+  // persis seperti /clear dan regenerate, lalu persist meta-nya.
+  historySummary.value = ''
+  summaryUpto.value = 0
+  responseOptions.value = []
   showSaved.value = false
   await saveChat(id, messages.value).catch(() => {})
+  await saveChatMeta(id, { title: title.value, summary: '', summaryUpto: 0 }).catch(() => {})
   scrollBottom()
   show('Snapshot dipulihkan', 'success')
 }
@@ -622,6 +628,7 @@ async function removeChat(cid: string) {
 // Cropper sebelum upload avatar chat (1:1).
 const cropOpen = ref(false)
 const cropSrc = ref('')
+const cropSourceType = ref('')
 
 function onAvatarPick(e: Event) {
   const input = e.target as HTMLInputElement
@@ -629,6 +636,7 @@ function onAvatarPick(e: Event) {
   input.value = ''
   if (!file) return
   cropSrc.value = URL.createObjectURL(file)
+  cropSourceType.value = file.type || ''
   cropOpen.value = true
 }
 
@@ -1018,6 +1026,7 @@ onMounted(async () => {
       <ImageCropper
         v-if="cropOpen && cropSrc"
         :src="cropSrc"
+        :source-type="cropSourceType"
         :aspect="1"
         :max-size="800"
         title="Crop avatar"
