@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { expandMacros } from '../packages/st-core/src/macros.js'
+import { expandMacros } from '../packages/st-core/src/index.js'
 
 test('char, character, charname, user, and username macros expand', () => {
   const text = '{{char}}|{{character}}|{{charname}}|{{user}}|{{username}}'

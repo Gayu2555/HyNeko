@@ -4,7 +4,7 @@
 // Tanpa dependensi. Lisensi turunan: AGPL-3.0.
 // =========================================================
 
-import { expandMacros } from './macros.js';
+import { expandMacros, expandHistoryContent } from './macros.js';
 import { selectWorldInfo } from './world-info.js';
 import { formatInstruct } from './instruct.js';
 import { renderPromptManager, renderPromptManagerParts } from './prompt-manager.js';
@@ -57,9 +57,10 @@ const LANGUAGE_RULE = 'Write in the same language as the user\'s latest message.
  * @property {number} [contextSize] - Context window model dalam token (0 = tanpa budget).
  * @property {number} [maxTokens] - Token yang dicadangkan untuk output.
  * @property {object} [macros] - Konteks untuk expandMacros ({char,user,...}).
- * @property {object} [worldInfoDynamic] - Opsi selectWorldInfo ({budget,maxDepth,matchWholeWords}).
- * @property {object} [instruct] - Config instruct (bila diisi, hasil.text diisi).
- * @property {object} [reasoning] - Template reasoning ({prefix,suffix,separator}).
+ * @property {object} [worldInfoDynamic] - Opsi selectWorldInfo ({budget,maxDepth,matchWholeWords,currentTurn,probabilitySeed}).
+ * @property {string} [provider] - Nama provider (faktor koreksi tokenizer di fitHistory).
+ * @property {object} [instruct] - Config instruct (prefix/suffix/stop per preset; hasil.stopSequence diisi bila aktif).
+ * @property {object} [reasoning] - Template reasoning ({prefix,suffix}).
  * @property {import('./prompt-manager.js').PromptBlock[]} [promptManager] - Urutan blok kustom.
  * @property {import('./world-info.js').WorldInfoState} [worldInfoState] - State sticky lintas pesan.
  */
@@ -68,8 +69,8 @@ const LANGUAGE_RULE = 'Write in the same language as the user\'s latest message.
  * @typedef {Object} PromptResult
  * @property {ChatMessage[]} messages
  * @property {string} raw
- * @property {string} [text] - Teks instruct (bila config instruct diberikan).
  * @property {object|null} context - Usage + breakdown token per komponen.
+ * @property {string} stopSequence - Stop dari preset instruct ('' bila tidak ada).
  */
 
 /**
@@ -93,14 +94,29 @@ function sectionTokens(section) {
  * @param {number} maxChars
  * @returns {string}
  */
-function capText(value, maxChars) {
+ function capText(value, maxChars) {
     const text = String(value || '').trim();
     if (!text || text.length <= maxChars) return text;
     const cut = text.slice(0, maxChars);
-    const at = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('. '), cut.lastIndexOf('; '));
-    const body = at > maxChars * 0.45 ? cut.slice(0, at + 1) : cut.replace(/\s+\S*$/, '');
+
+    const at = Math.max(
+        cut.lastIndexOf('\n'),
+        cut.lastIndexOf('. '),
+        cut.lastIndexOf('; '),
+        cut.lastIndexOf('.'),
+        cut.lastIndexOf('!'),
+        cut.lastIndexOf('?')
+    );
+
+    if (at <= maxChars * 0.4) {
+        const mid = Math.floor(cut.length * 0.4);
+        const safeCut = cut.slice(0, mid);
+        return `${safeCut}...\n[section truncated to preserve chat history]`;
+    }
+
+    const body = cut.slice(0, at + 1);
     return `${body}\n[section truncated to preserve chat history]`;
-}
+ }
 
 function sumBreakdown(entries) {
     const breakdown = {};
@@ -159,13 +175,21 @@ export function buildChatPrompt(input = {}) {
     // Section dinamis dibatasi; dunia yang membengkak tidak boleh mengusir
     // history percakapan asli dari context window.
     const worldStateCapped = capText(worldStateText, 1800);
-    const sceneCapped = capText(sceneText, 700);
+    const sceneCapped = capText(sceneText, 1200);
     const npcDossiersCapped = capText(npcDossiers, 2200);
 
     // Teks untuk pemindaian world info dinamis.
     const lastUser = [...chatHistory].reverse().find((m) => m.role === 'user');
-    const scanText = [lastUser?.content, character.description, character.scenario]
-        .filter(Boolean).map((s) => ex(s, macroCtx)).join('\n');
+    const scanText = [
+    lastUser?.content,
+    character.description,
+    character.scenario,
+    sceneCapped,
+    worldStateText,
+    npcDossiers
+].filter(Boolean)
+    .map((s) => ex(s, macroCtx))
+    .join('\n');
 
     const wiOptions = { ...worldInfoDynamic };
     if (resolved.contextSize > 0 && wiOptions.budget === undefined) {
@@ -220,21 +244,33 @@ export function buildChatPrompt(input = {}) {
     if (character.personality) charParts.push(`Personality: ${ex(character.personality, macroCtx)}`);
     if (character.scenario) charParts.push(`Scenario: ${ex(character.scenario, macroCtx)}`);
 
+    // Varian MENTAH kartu karakter untuk konteks manager: render akan
+    // meng-expand sekali. (charParts di atas hanya untuk jalur tanpa-manager.)
+    const charPartsRaw = [];
+    if (character.name) charPartsRaw.push(`Name: ${character.name}`);
+    if (character.description) charPartsRaw.push(character.description);
+    if (character.personality) charPartsRaw.push(`Personality: ${character.personality}`);
+    if (character.scenario) charPartsRaw.push(`Scenario: ${character.scenario}`);
+
     const historySource = maxContext > 0 ? chatHistory.slice(-maxContext) : chatHistory;
 
+    // Konteks placeholder MENTAH (tanpa expand): renderBlockContent akan
+    // mensubstitusi placeholder lalu meng-expand makro SEKALI. Meng-expand
+    // di sini juga akan membuat {{random}}/{{roll}}/{{setvar}} dievaluasi
+    // dua kali dan memperbarui vars dua kali per request.
     const managerCtx = (history) => ({
-        systemPrompt: ex(systemPrompt, macroCtx),
-        persona: ex(personaDescription, macroCtx),
-        glossary: ex(glossary, macroCtx),
-        characterDescription: charParts.join('\n'),
+        systemPrompt,
+        persona: personaDescription,
+        glossary,
+        characterDescription: charPartsRaw.join('\n'),
         worldState: worldStateCapped,
         scene: sceneCapped,
         npcDossiers: npcDossiersCapped,
         memory: String(historySummary || '').trim(),
-        exampleDialogue: ex(character.exampleDialogues, macroCtx),
-        authorNote: ex(authorNote, macroCtx),
-        worldInfoBefore: wi.before.map((e) => ex(e.content, macroCtx)),
-        worldInfoAfter: wi.after.map((e) => ex(e.content, macroCtx)),
+        exampleDialogue: character.exampleDialogues || '',
+        authorNote,
+        worldInfoBefore: wi.before.map((e) => e.content),
+        worldInfoAfter: wi.after.map((e) => e.content),
         chatHistory: history,
         macros: macroCtx,
     });
@@ -263,7 +299,9 @@ export function buildChatPrompt(input = {}) {
         push('world', 'World State', worldStateCapped);
         push('scene', 'Scene', sceneCapped);
         push('npcs', 'NPCs', npcDossiersCapped);
-        if (summaryMessage) push('memory', 'Story Memory', summaryMessage.content);
+        // CATATAN: TIDAK ada push('memory') di sini. Ringkasan disuntikkan
+        // sekali lewat `injectSummary` (unshift ke depan base, baris ~302).
+        // Dulu push ini menduplikasi summary (muncul dua kali di prompt).
         push('example', 'Example Dialogue', character.exampleDialogues ? `Example dialogue:\n${ex(character.exampleDialogues, macroCtx)}` : '');
         push('author', "Author's Note", authorNote ? `Author's note: ${ex(authorNote, macroCtx)}` : '');
         return sections;
@@ -276,11 +314,12 @@ export function buildChatPrompt(input = {}) {
 
     /** @type {ChatMessage[]} */
     const base = baseSections.flatMap((section) => section.messages);
-    base.push({ role: 'system', content: LANGUAGE_RULE });
     if (injectSummary) base.unshift(summaryMessage);
     if (repetitionMessage) base.unshift(repetitionMessage);
     if (openingMessage) base.unshift(openingMessage);
     if (reasoningHint) base.unshift(reasoningHint);
+    // Pindahkan LANGUAGE_RULE ke awal (bukan akhir) agar tidak menimpa instruksi tengah
+    base.unshift({ role: 'system', content: LANGUAGE_RULE });
 
     const wiAfterMessages = !hasManager
         ? wi.after.map((e) => ({ role: 'system', content: ex(e.content, macroCtx) }))
@@ -291,20 +330,40 @@ export function buildChatPrompt(input = {}) {
             + (styleMessage ? countMessages([styleMessage]) : 0)
             + (writingStyleMessage ? countMessages([writingStyleMessage]) : 0)
         : 0;
-    const fit = fitHistory(historySource, { budget: resolved.budget, baseTokens });
+    // FIT SETELAH EXPAND: history di-expand dulu (dengan makro yang
+    // diizinkan untuk konten user — lihat expandHistoryContent), baru
+    // di-fit terhadap teks final. Estimasi token tidak pernah lagi
+    // dihitung dari teks pra-expand yang bisa lebih panjang.
+    const expandedHistory = historySource.map((m) => ({
+        role: m.role,
+        // Hanya makro allowlist (char/user/roll/random/pick) dari konten history.
+        content: expandHistoryContent(m.content, macroCtx),
+        ...(m.name ? { name: m.name } : {}),
+    }));
+    const fit = fitHistory(expandedHistory, {
+        budget: resolved.budget,
+        baseTokens,
+        contextSize: resolved.contextSize,
+        provider: input.provider,
+    });
 
     /** @type {ChatMessage[]} */
     let messages;
     if (hasManager) {
+        // Pesan chat sudah final (terexpand + terfit); blok chat manager
+        // meneruskannya apa adanya.
         messages = renderPromptManager(promptManager, managerCtx(fit.messages));
         if (injectSummary) messages.unshift(summaryMessage);
         if (repetitionMessage) messages.unshift(repetitionMessage);
         if (openingMessage) messages.unshift(openingMessage);
         if (reasoningHint) messages.unshift(reasoningHint);
+        // LANGUAGE_RULE juga untuk jalur manager (dulu hanya masuk hitungan
+        // baseTokens tanpa pernah terkirim). Di-unshift terakhir = paling awal.
+        messages.unshift({ role: 'system', content: LANGUAGE_RULE });
     } else {
         messages = [...base];
         for (const m of fit.messages) {
-            messages.push({ role: m.role, content: ex(m.content, macroCtx), ...(m.name ? { name: m.name } : {}) });
+            messages.push({ role: m.role, content: m.content, ...(m.name ? { name: m.name } : {}) });
         }
         for (const e of wi.after) messages.push({ role: 'system', content: ex(e.content, macroCtx) });
     }
@@ -315,20 +374,77 @@ export function buildChatPrompt(input = {}) {
     messages = insertBeforeHistory(messages, styleMessage);
     messages = insertBeforeHistory(messages, speakerMessage);
 
-    const baseEntries = baseSections.map((section) => [section.id, sectionTokens(section)]);
-    if (injectSummary) baseEntries.push(['memory', countMessages([summaryMessage])]);
-    if (repetitionMessage) baseEntries.push(['repetition', countMessages([repetitionMessage])]);
-    if (openingMessage) baseEntries.push(['opening', countMessages([openingMessage])]);
-    if (speakerMessage) baseEntries.push(['speaker', countMessages([speakerMessage])]);
-    if (styleMessage) baseEntries.push(['style', countMessages([styleMessage])]);
-    if (writingStyleMessage) baseEntries.push(['writing_style', countMessages([writingStyleMessage])]);
-    if (reasoningHint) baseEntries.push(['reasoning', countMessages([reasoningHint])]);
-    if (wiAfterMessages.length) {
-        baseEntries.push(['wi_after', countMessages(wiAfterMessages)]);
+    // Mode instruct: preset yang dipilih user harus benar-benar dipakai.
+    // Dulunya hasil formatInstruct hanya disimpan ke result.text dan
+    // tidak pernah dikirim ke provider OpenAI-compatible. Kini pesan
+    // diganti satu pesan user berisi teks instruct bila preset aktif,
+    // sehingga perilaku sesuai pilihan UI di semua jalur.
+    if (instruct && instruct.enabled !== false) {
+        const text = formatInstruct(messages, instruct);
+        if (text) {
+            messages = [{ role: 'user', content: text }];
+        }
     }
-    baseEntries.push(['history', fit.used]);
-    const breakdown = sumBreakdown(baseEntries);
-    const usedTokens = baseTokens + fit.used;
+    // Stop sequence dari preset instruct: diekspos agar handler dapat
+    // meneruskannya ke request upstream (sebelumnya metadata mati).
+    const instructStop = (instruct && instruct.enabled !== false && instruct.stopSequence)
+        ? String(instruct.stopSequence)
+        : '';
+
+    // Breakdown dihitung ulang dari pesan FINAL yang benar-benar terkirim
+    // (setelah LANGUAGE_RULE, insertBeforeHistory, dan collapse instruct),
+    // bukan dari perkiraan pra-perakitan. Komponen yang pesannya tidak ada
+    // di hasil akhir (summary dobel lama, history disabled, teks pra-collapse)
+    // tidak lagi terhitung.
+    const historyContents = new Set(fit.messages.map((m) => m.content));
+    const classify = (m) => {
+        if (m === null || m === undefined) return null;
+        if (m.content === LANGUAGE_RULE) return 'language';
+        if (summaryMessage && m.content === summaryMessage.content) return 'memory';
+        if (repetitionMessage && m.content === repetitionMessage.content) return 'repetition';
+        if (openingMessage && m.content === openingMessage.content) return 'opening';
+        if (reasoningHint && m.content === reasoningHint.content) return 'reasoning';
+        if (speakerMessage && m.content === speakerMessage.content) return 'speaker';
+        if (styleMessage && m.content === styleMessage.content) return 'style';
+        if (writingStyleMessage && m.content === writingStyleMessage.content) return 'writing_style';
+        // History: konten cocok salah satu pesan ter-fit (setelah expand di
+        // jalur biasa, kontennya sudah ter-expand — cocokkan juga bentuk itu).
+        const rawContent = m.content;
+        if (hasManager) {
+            // Blok chat manager meneruskan pesan fit apa adanya (expand di
+            // render), jadi konten ter-expand cocok dengan salah satu fit
+            // yang juga sudah diexpand dengan macroCtx yang sama.
+            const fitted = fit.messages.find((h) => h.role === m.role);
+            if (fitted && ex(fitted.content, macroCtx) === rawContent) return 'history';
+            return null;
+        }
+        if (historyContents.has(rawContent)) return 'history';
+        return null;
+    };
+    const breakdown = {};
+    let finalTokens = 0;
+    if (instruct && instruct.enabled !== false && messages.length === 1 && messages[0].role === 'user') {
+        // Collapse instruct: satu pesan flattened adalah seluruh prompt.
+        finalTokens = countMessages(messages);
+        breakdown.instruct = finalTokens;
+    } else {
+        for (const m of messages) {
+            const tokens = countMessages([m]);
+            finalTokens += tokens;
+            const label = classify(m);
+            if (label) breakdown[label] = (breakdown[label] || 0) + tokens;
+            else {
+                // Sisa pesan system dari baseSections: beri label section-nya
+                // bila konten cocok persis dengan sebuah section.
+                const section = baseSections.find((s) => s.messages.some((sm) => sm.content === m.content));
+                const key = section ? section.id : 'other';
+                breakdown[key] = (breakdown[key] || 0) + tokens;
+            }
+        }
+    }
+    // usedTokens = total token pesan final; baseTokens (pra-fit, untuk
+    // budgeting) tetap dilaporkan apa adanya di field context.
+    const usedTokens = finalTokens;
     const result = {
         messages,
         raw: messages.map((m) => `${m.role}: ${m.content}`).join('\n\n'),
@@ -344,11 +460,9 @@ export function buildChatPrompt(input = {}) {
             totalMessages: historySource.length,
             breakdown,
         } : null,
+        // Stop sequence preset instruct ('' bila tidak ada preset aktif).
+        stopSequence: instructStop,
     };
-
-    if (instruct) {
-        result.text = formatInstruct(messages, instruct);
-    }
 
     return result;
 }

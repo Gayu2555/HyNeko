@@ -1,8 +1,11 @@
 # Rundown Task — Yume Chat / Auto Create Plot
 
-> Dokumen kerja. Jangan eksekusi tanpa persetujuan user.
-> Terakhir diperbarui: 2026-12-03.
-> Tujuan: mencatat semua perbaikan yang belum selesai agar tidak lupa.
+> **[DIARSIPKAN 10 Des 2026]** Dokumen ini adalah catatan historis per 3–4 Des 2026
+> dan **tidak lagi menjadi sumber pekerjaan yang hidup**. Sebagian besar isinya
+> sudah selesai atau digantikan. Daftar pekerjaan KANONIK saat ini ada di
+> [`To-Do.md`](./To-Do.md); pengetahuan arsitektur terkini ada di
+> [`knowledge.md`](./knowledge.md). Jangan eksekusi item dari file ini —
+> periksa To-Do.md dulu.
 
 ## 0. Prinsip kerja
 

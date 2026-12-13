@@ -7,10 +7,10 @@ import {
 import { usePlotDraft, draftLength } from '~/composables/useDraft'
 import { useLibrary } from '~/composables/useLibrary'
 import { parseEpisode } from '~/composables/usePlotStory'
-import { WRITING_STYLES } from '~/packages/st-core/src/writing-style.js'
+import { WRITING_STYLES } from '~/packages/st-core/src/index.js'
 import { parseInlineMarkdown } from '~/utils/chatRender'
 
-definePageMeta({ layout: 'wide' })
+definePageMeta({ layout: 'wide', middleware: ['auth'], auth: true })
 
 type EpisodeMessage = { role: 'narration' | 'character' | 'user'; name?: string; text: string }
 
@@ -150,12 +150,46 @@ function pickCharacterAvatar(index: number) {
   pendingAvatarIndex = index
   avatarInput.value?.click()
 }
-async function onCharacterAvatar(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  const index = pendingAvatarIndex
+// Cropper sebelum upload foto karakter (1:1).
+const cropOpen = ref(false)
+const cropSrc = ref('')
+const cropTarget = ref<{ kind: 'character'; index: number } | { kind: 'cover' } | null>(null)
+const cropAspect = computed(() => (cropTarget.value?.kind === 'cover' ? 0.75 : 1))
+const cropTitle = computed(() => (cropTarget.value?.kind === 'cover' ? 'Crop cover' : 'Crop foto karakter'))
+const cropMaxSize = computed(() => (cropTarget.value?.kind === 'cover' ? 1200 : 800))
+
+function openCropper(file: File, target: { kind: 'character'; index: number } | { kind: 'cover' }) {
+  cropTarget.value = target
+  cropSrc.value = URL.createObjectURL(file)
+  cropOpen.value = true
+}
+
+function closeCropper() {
+  cropOpen.value = false
+  if (cropSrc.value.startsWith('blob:')) URL.revokeObjectURL(cropSrc.value)
+  cropSrc.value = ''
+  cropTarget.value = null
+}
+
+async function onCropConfirm(file: File) {
+  const target = cropTarget.value
+  closeCropper()
+  if (!target) return
+  if (target.kind === 'cover') {
+    uploadingCover.value = true
+    try {
+      const key = await uploadAvatar(file, `plot-cover-${docId.value}-${Date.now()}`)
+      d.value.coverImage = key
+      avatarCache[key] = URL.createObjectURL(file)
+      show('Cover image tersimpan', 'success')
+    } catch (error) {
+      show(error instanceof Error ? error.message : 'Gagal mengunggah cover', 'error')
+    } finally {
+      uploadingCover.value = false
+    }
+    return
+  }
+  const index = target.index
   const character = d.value.characters[index]
   if (!character) return
   uploadingAvatar.value = index
@@ -169,6 +203,16 @@ async function onCharacterAvatar(event: Event) {
   } finally {
     uploadingAvatar.value = -1
   }
+}
+
+function onCharacterAvatar(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const index = pendingAvatarIndex
+  if (!d.value.characters[index]) return
+  openCropper(file, { kind: 'character', index })
 }
 function clearCharacterAvatar(index: number) {
   const character = d.value.characters[index]
@@ -228,22 +272,12 @@ function ensureCoverUrl() {
 function pickCoverImage() {
   coverInput.value?.click()
 }
-async function onCoverPicked(event: Event) {
+function onCoverPicked(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  uploadingCover.value = true
-  try {
-    const key = await uploadAvatar(file, `plot-cover-${docId.value}-${Date.now()}`)
-    d.value.coverImage = key
-    avatarCache[key] = URL.createObjectURL(file)
-    show('Cover image tersimpan', 'success')
-  } catch (error) {
-    show(error instanceof Error ? error.message : 'Gagal mengunggah cover', 'error')
-  } finally {
-    uploadingCover.value = false
-  }
+  openCropper(file, { kind: 'cover' })
 }
 function clearCoverImage() {
   d.value.coverImage = ''
@@ -798,6 +832,18 @@ function openTab(name: Tab) {
         <button class="text-xs text-red-400" @click="disconnectBook(title)">Disconnect</button>
       </div>
       <button class="mt-4 w-full rounded-xl bg-brand py-3 text-sm font-bold" @click="sourcebookSheet = false">Okay</button>
+    </AppSheet>
+
+    <AppSheet v-model="cropOpen" :title="cropTitle">
+      <ImageCropper
+        v-if="cropOpen && cropSrc"
+        :src="cropSrc"
+        :aspect="cropAspect"
+        :max-size="cropMaxSize"
+        :title="cropTitle"
+        @confirm="onCropConfirm"
+        @cancel="closeCropper"
+      />
     </AppSheet>
 
     <AppSheet v-model="hashtagOpen" title="Hashtags">

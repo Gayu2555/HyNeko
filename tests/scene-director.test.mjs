@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { directScene, applyStateUpdates, dynamicSampling, parseStateBlock, stripStateBlock, trimNarration, worldSnapshot } from '../packages/st-core/src/scene-director.js'
+import { directScene, applyStateUpdates, dynamicSampling, parseStateBlock, stripStateBlock, trimNarration, worldSnapshot } from '../packages/st-core/src/index.js'
 
 const plot = {
   title: 'Harbor Watch',
@@ -187,7 +187,9 @@ test('legacy director factions, quests, and timeline are pruned', () => {
   assert.deepEqual(result.world.factions, [])
   assert.deepEqual(result.world.quests, [])
   assert.deepEqual(result.world.consequences, [])
-  assert.deepEqual(result.world.timeline.map((event) => event.summary), ['Dewi pours tea.'])
+  // Timeline legacy type lain (faction/event/npc) dibuang; 'model' dan
+  // ringkasan quest ('quest', dari applyStateUpdates) dipertahankan.
+  assert.deepEqual(result.world.timeline.map((event) => event.summary), ['The quest advances.', 'Dewi pours tea.'])
   assert.equal(result.world.conflict, '')
   assert.equal(result.world.mood, 'neutral')
 })

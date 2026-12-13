@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, Gem, LogOut, MessageSquarePlus, Trash2, UserRound, SlidersHorizontal, Bookmark, Camera, Zap, History } from 'lucide-vue-next'
+import { ChevronRight, LogOut, MessageSquarePlus, Trash2, UserRound, SlidersHorizontal, Bookmark, Camera, History } from 'lucide-vue-next'
 
 const open = defineModel<boolean>({ default: false })
-const emit = defineEmits(['new', 'delete', 'leave', 'bookmarks', 'capture', 'charge', 'continue', 'profile', 'response-options'])
+const emit = defineEmits(['new', 'delete', 'leave', 'bookmarks', 'capture', 'continue', 'profile', 'response-options'])
 const profile = useProfile()
-const pieces = usePieces()
 const { show } = useToast()
-const responseOptions = ref(false)
+const responseOptions = ref(localStorage.getItem('yume_response_options') !== '0')
 
 const run = async (ev: 'new' | 'delete' | 'leave' | 'bookmarks' | 'capture') => {
   if (ev === 'delete') {
@@ -25,6 +24,7 @@ const run = async (ev: 'new' | 'delete' | 'leave' | 'bookmarks' | 'capture') => 
 
 function toggleResponseOptions() {
   responseOptions.value = !responseOptions.value
+  try { localStorage.setItem('yume_response_options', responseOptions.value ? '1' : '0') } catch { /* abaikan */ }
   emit('response-options', responseOptions.value)
   show(responseOptions.value ? 'Response options enabled' : 'Response options disabled')
 }
@@ -36,14 +36,7 @@ function toggleResponseOptions() {
   >
     <div v-if="open" class="fixed inset-0 z-50 flex justify-end bg-black/50" @click.self="open = false">
       <aside class="flex h-full w-[78%] max-w-[360px] flex-col bg-[#212121]" aria-label="Chat menu">
-        <div class="m-3 flex items-center justify-between rounded-xl bg-[#2c2c2c] p-3">
-          <span class="flex items-center gap-2 font-bold"><Gem :size="16" class="text-violet-400" /> {{ pieces }}</span>
-          <button class="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-bold" @click="open = false; emit('charge')">
-            <Zap :size="14" fill="currentColor" /> Charge
-          </button>
-        </div>
-
-        <div class="min-h-0 flex-1 overflow-y-auto px-5 text-[15px] font-semibold">
+        <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-3 text-[15px] font-semibold">
           <button class="block w-full py-3 text-left" @click="run('new')">
             <span class="flex items-center gap-2"><MessageSquarePlus :size="16" class="text-muted" /> Save Chat / New Chat</span>
             <span class="mt-0.5 block text-xs font-normal text-muted">You can save your current progress and start again</span>

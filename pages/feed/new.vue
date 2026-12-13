@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ middleware: ['auth'], auth: true })
 import { X, Image, Link, ListChecks, Bold, Strikethrough, Italic, ExternalLink, List, TextQuote, ChevronDown } from 'lucide-vue-next'
 
 const router = useRouter()

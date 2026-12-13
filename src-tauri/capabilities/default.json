@@ -5,6 +5,21 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default"
+    "opener:default",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        { "name": "node", "sidecar": false },
+        { "name": "yume-server", "sidecar": true }
+      ]
+    },
+    "shell:allow-kill",
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        { "name": "node", "sidecar": false },
+        { "name": "yume-server", "sidecar": true }
+      ]
+    }
   ]
 }

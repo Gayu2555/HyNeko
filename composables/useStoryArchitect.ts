@@ -1,83 +1,30 @@
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 // @ts-ignore - pure JS metadata shared with the server engine
-import { STORY_STAGES, emptyStageData, mergeStageData, normalizeStageData, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/story-stages.js'
-import { removeCastCharacter } from '~~/packages/st-core/src/story-cast.js'
+import { STORY_STAGES, buildPlotFromBible, buildSyntheticBible, emptyStageData, mergeStageData, normalizeStageData, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/index.js'
+import { removeCastCharacter } from '~~/packages/st-core/src/index.js'
 import { composePersona, useProfile } from './useApp'
 import type { ArchitectResult, StoryIssue, StorySuggestion } from './useApi'
+import {
+  CAST_SUBSTAGE,
+  SUGGESTION_IDS,
+  STORAGE_KEY,
+  clearPersistTimer,
+  dataFilled,
+  hydrateArchitectDraft,
+  isFilled,
+  makeDraft,
+  makeStage,
+  persistArchitectDraft,
+  restored,
+  setPath,
+  stageIndex,
+  stageState,
+  state,
+  touch,
+} from '~/utils/story-architect-state'
+import type { ReviewState, StageId, StageState, StoryArchitectDraft } from '~/utils/story-architect-state'
 
-export type StageId = 'description' | 'core' | 'beginning' | 'backstory' | 'characters' | 'plot' | 'review' | 'bible'
 
-export interface StageState {
-  data: any
-  suggestions: StorySuggestion[]
-  acceptedId: string
-  custom: string
-  notes: string
-  skipped: boolean
-  decision: '' | 'accepted' | 'combined' | 'custom' | 'edited' | 'skipped'
-  dismissed: string[]
-  updatedAt: number
-}
-
-export interface ReviewState {
-  summary: string
-  issues: StoryIssue[]
-  updatedAt: number
-}
-
-export interface StoryArchitectDraft {
-  version: 1
-  id: string
-  currentStage: StageId
-  stages: Record<string, StageState>
-  review: ReviewState | null
-  bible: any | null
-  plot: any | null
-  bibleUpdatedAt: number
-  updatedAt: number
-}
-
-const STORAGE_KEY = 'yume_story_architect_v1'
-const SUGGESTION_IDS = STORY_STAGES.filter((s: any) => s.suggests).map((s: any) => s.id as StageId)
-const CAST_SUBSTAGE: Record<string, string> = {
-  characters: 'character',
-  relationships: 'relationship',
-  factions: 'faction',
-  scenes: 'scene',
-}
-
-function makeStage(id: string): StageState {
-  return {
-    data: emptyStageData(id),
-    suggestions: [],
-    acceptedId: '',
-    custom: '',
-    notes: '',
-    skipped: false,
-    decision: '',
-    dismissed: [],
-    updatedAt: 0,
-  }
-}
-
-function makeDraft(): StoryArchitectDraft {
-  const stages: Record<string, StageState> = {}
-  for (const stage of STORY_STAGES as any[]) stages[stage.id] = makeStage(stage.id)
-  return {
-    version: 1,
-    id: `story-${Date.now().toString(36)}`,
-    currentStage: 'description',
-    stages,
-    review: null,
-    bible: null,
-    plot: null,
-    bibleUpdatedAt: 0,
-    updatedAt: Date.now(),
-  }
-}
-
-const state = reactive<StoryArchitectDraft>(makeDraft())
-const restored = ref(false)
 const loading = ref(false)
 const busyLabel = ref('')
 const error = ref('')
@@ -86,102 +33,9 @@ const retryAction = ref<null | (() => Promise<boolean>)>(null)
 let requestSeq = 0
 let activeController: AbortController | null = null
 
-function hydrate() {
-  if (typeof localStorage === 'undefined') return
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return
-    const saved = JSON.parse(raw)
-    if (!saved || saved.version !== 1 || !saved.stages) return
-    const fresh = makeDraft()
-    fresh.id = saved.id || fresh.id
-    if ((STORY_STAGES as any[]).some((s) => s.id === saved.currentStage)) fresh.currentStage = saved.currentStage
-    for (const stage of STORY_STAGES as any[]) {
-      const entry = saved.stages[stage.id]
-      if (!entry) continue
-      fresh.stages[stage.id] = {
-        ...makeStage(stage.id),
-        ...entry,
-        data: entry.data ? normalizeStageData(stage.id, entry.data) : emptyStageData(stage.id),
-        suggestions: Array.isArray(entry.suggestions) ? entry.suggestions : [],
-        dismissed: Array.isArray(entry.dismissed) ? entry.dismissed : [],
-      }
-    }
-    fresh.review = saved.review
-      ? {
-          summary: String(saved.review.summary || ''),
-          issues: Array.isArray(saved.review.issues) ? saved.review.issues : [],
-          updatedAt: Number(saved.review.updatedAt) || 0,
-        }
-      : null
-    fresh.bible = saved.bible ? normalizeBible(saved.bible) : null
-    fresh.plot = saved.plot || null
-    fresh.bibleUpdatedAt = Number(saved.bibleUpdatedAt) || 0
-    Object.assign(state, fresh)
-    restored.value = true
-  } catch {
-    /* draft rusak: abaikan */
-  }
-}
+hydrateArchitectDraft()
 
-hydrate()
-
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-watch(state, () => {
-  if (typeof localStorage === 'undefined') return
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* quota */ }
-  }, 300)
-}, { deep: true })
-
-function stageState(id: string) {
-  if (!state.stages[id]) state.stages[id] = makeStage(id)
-  return state.stages[id]
-}
-
-function stageIndex(id: string) {
-  return (STORY_STAGES as any[]).findIndex((stage) => stage.id === id)
-}
-
-function dataFilled(id: string) {
-  const data = stageState(id).data
-  if (!data) return false
-  if (id === 'characters') {
-    return ['characters', 'relationships', 'factions', 'scenes'].some((key) => Array.isArray(data[key]) && data[key].length > 0)
-  }
-  if (id === 'backstory') {
-    return [...Object.values(data.world || {}), ...Object.values(data.story || {})].some((value) => String(value || '').trim())
-  }
-  if (id === 'plot') {
-    return Boolean(String(data.mainArc || '').trim() || String(data.structure || '').trim())
-      || Object.keys(data).some((key) => Array.isArray(data[key]) && data[key].length > 0)
-  }
-  return Object.values(data).some((value) => Array.isArray(value) ? value.length > 0 : String(value || '').trim())
-}
-
-function isFilled(id: string) {
-  if (id === 'review') return Boolean(state.review)
-  if (id === 'bible') return Boolean(state.bible)
-  return stageState(id).skipped || dataFilled(id)
-}
-
-function touch(id: string, decision: StageState['decision'] = 'edited') {
-  const st = stageState(id)
-  st.updatedAt = Date.now()
-  if (decision) st.decision = decision
-  state.updatedAt = Date.now()
-}
-
-function setPath(data: any, path: string, value: any) {
-  const keys = path.split('.')
-  let node = data
-  for (const key of keys.slice(0, -1)) {
-    if (!node[key] || typeof node[key] !== 'object') node[key] = {}
-    node = node[key]
-  }
-  node[keys[keys.length - 1]] = value
-}
+watch(state, () => { persistArchitectDraft() }, { deep: true })
 
 function setField(id: string, path: string, value: any) {
   const st = stageState(id)
@@ -393,46 +247,29 @@ async function generateBible() {
 }
 
 function generateBibleFallback() {
+  // Perakitan bible+plot kanonik di st-core (buildSyntheticBible +
+  // buildPlotFromBible) — frontend hanya meneruskan data stage.
   const stages = state.stages
-  const description = stages.description?.data || {}
-  const core = stages.core?.data || {}
-  const beginning = stages.beginning?.data || {}
-  const backstory = stages.backstory?.data || { world: {}, story: {} }
-  const cast = stages.characters?.data || emptyStageData('characters')
-  const plot = stages.plot?.data || {}
-  const bible: any = normalizeBible({
-    storyOverview: description.concept || core.premise || 'Ringkasan belum diisi.',
-    corePremise: core.premise || description.concept || '',
-    worldLore: [backstory.world?.history, backstory.world?.society, backstory.world?.rules].filter(Boolean).join('\n\n'),
-    historicalBackground: [backstory.story?.precedingEvents, backstory.story?.pastConflicts, backstory.story?.secrets].filter(Boolean).join('\n\n'),
-    characters: cast.characters || [],
-    relationships: cast.relationships || [],
-    factions: cast.factions || [],
-    scenes: cast.scenes || [],
-    ensembleArcs: plot.details ? [plot.details.slice(0, 400)] : [],
-    narrativeStructure: plot.structure || '',
-    mainPlot: plot.mainArc || '',
-    secondaryPlots: [],
-    openingScenario: beginning.openingSituation || beginning.hook || '',
-    roleplayInstructions: 'Jalankan cerita sesuai konteks; setiap karakter hanya tahu informasi yang pernah ia peroleh, dan karakter off-screen tetap menjalankan agenda sendiri.',
+  const bible: any = buildSyntheticBible({
+    description: stages.description?.data || {},
+    core: stages.core?.data || {},
+    beginning: stages.beginning?.data || {},
+    backstory: stages.backstory?.data || { world: {}, story: {} },
+    characters: stages.characters?.data || emptyStageData('characters'),
+    plot: stages.plot?.data || {},
   })
   state.bible = bible
   const previousFirstMessage = state.plot?.firstMessage
+  const derived = buildPlotFromBible(bible, {
+    description: stages.description?.data || {},
+    core: stages.core?.data || {},
+    beginning: stages.beginning?.data || {},
+    cast: stages.characters?.data || {},
+  })
   state.plot = {
     firstMessage: previousFirstMessage,
-    title: (description.concept || core.premise || 'Untitled Story').slice(0, 80),
-    description: core.premise || description.concept || '',
-    setting: description.setting || '',
-    narrator: description.narrativeStyle || '',
-    openingLine: beginning.hook || '',
-    episode: beginning.openingSituation || '',
-    about: [bible.worldLore, bible.historicalBackground, core.premise].filter(Boolean).join('\n\n'),
-    tags: [description.genre, description.subgenre, description.atmosphere].filter(Boolean).join(', '),
-    category: 'Story Chat',
-    characters: (bible.characters || []).map((c: any) => ({
-      name: c.name, role: c.role, status: c.status || c.currentStatus || 'active',
-      description: c.description || c.personality || '', images: 0,
-    })).filter((c: any) => c.name),
+    ...derived,
+    characters: derived.characters.map((c: any) => ({ ...c, images: 0 })),
   }
   state.bibleUpdatedAt = Date.now()
   const bibleStage = stageState('bible')
@@ -520,10 +357,7 @@ function reset() {
   requestSeq++
   activeController?.abort()
   activeController = null
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-    saveTimer = null
-  }
+  clearPersistTimer()
   if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY)
   Object.assign(state, makeDraft())
   restored.value = false

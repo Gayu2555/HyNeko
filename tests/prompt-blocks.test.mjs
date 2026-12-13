@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_PROMPT_BLOCKS, migratePromptBlocks } from '../packages/st-core/src/prompt-blocks.js'
+import { DEFAULT_PROMPT_BLOCKS, migratePromptBlocks } from '../packages/st-core/src/index.js'
 
 test('migrates legacy blocks by adding director, glossary, and memory', () => {
   const legacy = [

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMessageSegments, parseInlineMarkdown, parseSpeakerMessage, splitInlineSegments, splitSpeakerBlocks, splitSpeakerLabel, splitSpeakerTurns } from '../packages/st-core/src/chat-render.js'
+import { parseMessageSegments, parseInlineMarkdown, parseSpeakerMessage, splitInlineSegments, splitSpeakerBlocks, splitSpeakerLabel, splitSpeakerTurns } from '../packages/st-core/src/index.js'
 
 test('narration is rendered as full-width text without bubble kinds', () => {
   const segments = parseMessageSegments('Rain taps the window.\n\nA kettle whistles.', 'narration')

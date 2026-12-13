@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeCast, mergeCast, removeCastCharacter } from '../packages/st-core/src/story-cast.js'
+import { normalizeCast, mergeCast, removeCastCharacter } from '../packages/st-core/src/index.js'
 
 test('character avatar is preserved during normalization', () => {
   const cast = normalizeCast({

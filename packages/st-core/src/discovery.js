@@ -25,8 +25,28 @@ function wordTokens(text) {
         .filter((token) => token.length > 1);
 }
 
+/** Tags aman: array, string terpisah koma/spasi, atau nilai lain → array lowercase. */
+export function normalizeTags(value) {
+    if (Array.isArray(value)) return value.map((t) => String(t).trim().toLowerCase()).filter(Boolean);
+    if (typeof value === 'string') {
+        return value.split(/[,;]/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+    }
+    return [];
+}
+
 function tagList(story) {
-    return (story?.tags || []).map((tag) => String(tag).toLowerCase());
+    return normalizeTags(story?.tags);
+}
+
+/** Pencocokan term sebagai kata utuh (word-boundary Unicode) — "art" tidak cocok di "party". */
+function termMatches(text, term) {
+    const needle = String(term || '').toLowerCase();
+    if (!needle) return false;
+    try {
+        return new RegExp(`(?<![\\p{L}\\p{N}])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(text || '');
+    } catch {
+        return String(text || '').includes(needle);
+    }
 }
 
 function creatorText(story) {
@@ -58,19 +78,19 @@ function matchesTags(story, tags) {
     if (!tags.length) return true;
     const own = tagList(story);
     const haystack = `${story?.title || ''} ${story?.desc || ''}`.toLowerCase();
-    return tags.every((tag) => own.some((value) => value.includes(tag)) || haystack.includes(tag));
+    return tags.every((tag) => own.some((value) => termMatches(value, tag)) || termMatches(haystack, tag));
 }
 
 function matchesCreators(story, creators) {
     if (!creators.length) return true;
     const text = creatorText(story);
-    return creators.every((creator) => text.includes(creator));
+    return creators.every((creator) => termMatches(text, creator) || text.includes(`@${creator}`));
 }
 
 function matchesCategories(story, categories) {
     if (!categories.length) return true;
     const category = String(story?.category || '').toLowerCase();
-    return categories.every((value) => category.includes(value));
+    return categories.every((value) => termMatches(category, value));
 }
 
 /** Skor pencarian berbobot; 0 berarti tidak cocok. */
@@ -88,11 +108,11 @@ export function matchScore(story, parsed) {
     let score = parsed.terms.length ? 0 : 1;
     for (const term of parsed.terms) {
         let hit = 0;
-        if (title.includes(term)) hit += 6;
-        if (tags.some((tag) => tag.includes(term))) hit += 4;
-        if (desc.includes(term)) hit += 2;
-        if (category.includes(term)) hit += 1.5;
-        if (creator.includes(term)) hit += 1;
+        if (termMatches(title, term)) hit += 6;
+        if (tags.some((tag) => termMatches(tag, term))) hit += 4;
+        if (termMatches(desc, term)) hit += 2;
+        if (termMatches(category, term)) hit += 1.5;
+        if (termMatches(creator, term)) hit += 1;
         if (!hit) return 0;
         score += hit;
     }
@@ -132,9 +152,9 @@ export function searchSourcebooks(books, query) {
             let score = 0;
             for (const term of wanted) {
                 let hit = 0;
-                if (title.includes(term)) hit += 6;
-                if (desc.includes(term)) hit += 2;
-                if (entries.includes(term)) hit += 3;
+                if (termMatches(title, term)) hit += 6;
+                if (termMatches(desc, term)) hit += 2;
+                if (termMatches(entries, term)) hit += 3;
                 if (!hit) return { book, score: 0 };
                 score += hit;
             }
@@ -144,6 +164,11 @@ export function searchSourcebooks(books, query) {
         .sort((a, b) => b.score - a.score || String(a.book.title || '').localeCompare(String(b.book.title || '')));
 }
 
+/**
+ * SATU jalur engagement (likes TIDAK dihitung dua kali lagi).
+ * Sebelumnya: engagement memasukkan likes×20 DAN rankingScore menambah
+ * komponen likes terpisah 0.25 — pilih satu: engagement saja.
+ */
 export function engagementScore(story) {
     const messages = Number(story?.messages) || parseCount(story?.count);
     const likes = Number(story?.likes) || 0;
@@ -159,11 +184,11 @@ export function recencyScore(story, now = Date.now()) {
 
 export function interestScore(story, interests = []) {
     if (!interests.length) return 0;
-    const haystack = `${story?.title || ''} ${story?.desc || ''} ${(story?.tags || []).join(' ')} ${story?.category || ''}`.toLowerCase();
+    const haystack = `${story?.title || ''} ${story?.desc || ''} ${tagList(story).join(' ')} ${story?.category || ''}`.toLowerCase();
     let hits = 0;
     for (const interest of interests) {
         const terms = wordTokens(String(interest).replace(/^#/, ''));
-        if (terms.length && terms.every((term) => haystack.includes(term))) hits += 1;
+        if (terms.length && terms.every((term) => termMatches(haystack, term))) hits += 1;
     }
     return hits / interests.length;
 }
@@ -187,9 +212,10 @@ export function discoveryScore(story, options = {}) {
 }
 
 export function rankingScore(story) {
+    // Engagement (yang sudah memuat likes×20) adalah satu-satunya jalur;
+    // komponen likes terpisah lama dihapus (dihitung dua kali).
     const engagement = Math.min(1, engagementScore(story) / 7);
-    const likes = Math.min(1, Math.log10(1 + Math.max(0, Number(story?.likes) || 0)) / 3);
-    return Math.round((0.75 * engagement + 0.25 * likes + hash01(story?.id) * 0.01) * 1000) / 1000;
+    return Math.round((engagement + hash01(story?.id) * 0.01) * 1000) / 1000;
 }
 
 export function rankStories(stories, options = {}) {
@@ -228,10 +254,8 @@ export function rankStories(stories, options = {}) {
 export function topTags(stories, limit = 8) {
     const counts = new Map();
     for (const story of stories || []) {
-        for (const tag of story?.tags || []) {
-            const value = String(tag).trim();
-            if (!value) continue;
-            const key = value.toLowerCase();
+        for (const tag of normalizeTags(story?.tags)) {
+            const key = tag;
             counts.set(key, (counts.get(key) || 0) + 1);
         }
     }

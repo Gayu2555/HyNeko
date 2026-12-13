@@ -1,23 +1,23 @@
 <script setup lang="ts">
+definePageMeta({ middleware: ['auth'], auth: true })
 import { ChevronLeft, Menu, ImagePlus, Siren, Pencil, Wand2, RotateCcw, Asterisk, Play, Settings, Trash2, Clock } from 'lucide-vue-next'
-import { stories, plots, type ChatMessage } from '~/composables/useMockData'
+import type { ChatMessage } from '~/utils/types'
 import { useApi, stripReasoningText } from '~/composables/useApi'
-import { getStoryDetail } from '~/composables/useStoryDetail'
 import { parseEpisode, sourcebooksForDoc } from '~/composables/usePlotStory'
 // @ts-ignore - guard murni JS, dipakai juga server/test
-import { hasRepeatedOpening, isNearDuplicate, pickOpeningDirective } from '~/packages/st-core/src/repetition-guard.js'
-import { expandMacros } from '~/packages/st-core/src/macros.js'
-import { optionToUserMessage, splitResponseOptions } from '~/packages/st-core/src/response-options.js'
-import { isRollCommand, rollDice } from '~/packages/st-core/src/dice.js'
+import { hasRepeatedOpening, isNearDuplicate, pickOpeningDirective } from '~/packages/st-core/src/index.js'
+import { expandMacros } from '~/packages/st-core/src/index.js'
+import { optionToUserMessage, splitResponseOptions } from '~/packages/st-core/src/index.js'
+import { isRollCommand, rollDice } from '~/packages/st-core/src/index.js'
 
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useBack('/chats')
 const id = String(route.params.id)
 const chatTitle = ref('')
-const title = computed(() => chatTitle.value || [...stories, ...plots].find((x) => x.id === id)?.title || 'Chat')
+const title = computed(() => chatTitle.value || 'Chat')
 
-const { base, apiToken, loading, opts, blocks, contextUsage, worldState, chatRevision, worldPulse, worldUpdate, saveApiKey, listApiKeys, deleteApiKey, ping, generateStream, moveBlock, resetBlocks, loadChat, saveChat: saveChatDoc, listChatsMeta, deleteChat, saveChatTitle, loadChatMeta, saveChatMeta, generateOpening, summarizeChat, uploadAvatar, saveDoc, loadDoc, listDocs, getObjectDataUrl, persist } = useApi()
+const { base, apiToken, loading, opts, blocks, contextUsage, worldState, chatRevision, worldPulse, worldUpdate, ping, generateStream, moveBlock, resetBlocks, loadChat, saveChat: saveChatDoc, listChatsMeta, listData, deleteChat, saveChatTitle, loadChatMeta, saveChatMeta, generateOpening, summarizeChat, uploadAvatar, saveDoc, loadDoc, listDocs, getObjectDataUrl, persist } = useApi()
 const { show } = useToast()
 const { loadProfile } = useProfileBackend()
 
@@ -46,7 +46,11 @@ const renameText = ref('')
 const avatarKey = ref('')
 const inputEl = ref<HTMLInputElement>()
 const controller = ref<AbortController | null>(null)
-const responseOptionsOn = ref(false)
+const responseOptionsOn = ref(localStorage.getItem('yume_response_options') !== '0')
+/** Panel pemulihan bookmark/snapshot untuk chat ini. */
+const showSaved = ref(false)
+const savedBookmarks = ref<{ id: string; text: string; title?: string }[]>([])
+const savedSnapshots = ref<{ id: string; title?: string; count?: number }[]>([])
 /** Saran balasan untuk pesan terakhir, dipisah dari isi balasan. */
 const responseOptions = ref<string[]>([])
 /** Plugin aktif untuk plot ini (memory / images / dice), dari dokumen plot. */
@@ -85,8 +89,6 @@ const chatSpeakers = computed(() => {
 })
 const worldAuto = ref(localStorage.getItem('yume_world_auto') !== '0')
 const worldInterval = ref(Number(localStorage.getItem('yume_world_interval')) || 120)
-const savedKeys = ref<{ provider: string; hint: string; label: string; updatedAt: number }[]>([])
-const savedKey = computed(() => savedKeys.value.find((entry) => entry.provider === opts.provider) || null)
 const pulsing = ref(false)
 let pulseTimer: ReturnType<typeof setInterval> | null = null
 
@@ -231,7 +233,9 @@ async function generateReply(history: { role: string; content: string; name?: st
       reply.text = cleaned
       const split = splitResponseOptions(cleaned)
       reply.text = split.body
-      responseOptions.value = split.options
+      // Chip hanya ditampilkan bila toggle drawer aktif; bila mati,
+      // saran tetap dibuang dari badan balasan (tidak pernah bocor).
+      responseOptions.value = responseOptionsOn.value ? split.options : []
       break
     }
   } catch (e) {
@@ -269,6 +273,47 @@ async function send() {
   const text = draft.value.trim()
   if (!text || loading.value) return
   responseOptions.value = []
+
+  // Macro perintah (bukan sekadar teks): /clear, /sys, /story, /imagine.
+  // /roll tetap lewat plugin dice di bawah.
+  const macroMatch = text.match(/^\/(clear|sys|story|imagine)(?:\s+([\s\S]*))?$/i)
+  if (macroMatch) {
+    const cmd = macroMatch[1].toLowerCase()
+    const arg = (macroMatch[2] || '').trim()
+    draft.value = ''
+    if (cmd === 'clear') {
+      messages.value = []
+      historySummary.value = ''
+      summaryUpto.value = 0
+      responseOptions.value = []
+      await saveChat(id, messages.value).catch(() => {})
+      await saveChatMeta(id, { title: title.value, summary: '', summaryUpto: 0 }).catch(() => {})
+      show('Chat dibersihkan. Riwayat dan ringkasan direset.', 'success')
+      return
+    }
+    if (cmd === 'sys') {
+      if (!arg) { show('Pakai: /sys <teks sistem baru>', 'error'); return }
+      opts.systemPrompt = arg
+      persist()
+      messages.value.push({ id: Date.now(), role: 'narration', text: '(system prompt diperbarui)' })
+      scrollBottom()
+      show('System prompt diperbarui', 'success')
+      return
+    }
+    if (cmd === 'story') {
+      if (!arg) { show('Pakai: /story <narasi atau adegan>', 'error'); return }
+      messages.value.push({ id: Date.now(), role: 'narration', text: arg })
+      await saveChat(id, messages.value).catch(() => {})
+      scrollBottom()
+      show('Narasi ditambahkan ke cerita', 'success')
+      return
+    }
+    // /imagine: minta model membayangkan adegan sesuai argumen.
+    const imagineText = arg ? `Bayangkan adegan ini: ${arg}` : 'Bayangkan adegan saat ini dengan detail sensorik yang kaya.'
+    messages.value.push({ id: Date.now(), role: 'user', name: opts.userName, text: imagineText })
+    await generateReply(toHistory())
+    return
+  }
 
   // Plugin "Dice rolls": /roll 2d6+3 dilempar sebagai dadu. Hasil dicatat
   // sebagai narasi untuk pemain, DAN disertakan ke model lewat riwayat agar
@@ -384,6 +429,54 @@ async function bookmark() {
   show('Message bookmarked', 'success')
 }
 
+async function loadSavedItems() {
+  showSaved.value = !showSaved.value
+  if (!showSaved.value) return
+  try {
+    const [bRows, sRows] = await Promise.all([
+      listData('bookmark').catch(() => []),
+      listData('snapshot').catch(() => []),
+    ])
+    savedBookmarks.value = bRows
+      .filter((row: any) => row?.data?.id === id)
+      .map((row: any) => ({ id: row.id, text: String(row.data.text || ''), title: row.data.title }))
+    savedSnapshots.value = sRows
+      .filter((row: any) => row?.data?.id === id)
+      .map((row: any) => ({ id: row.id, title: row.data.title, count: Array.isArray(row.data.messages) ? row.data.messages.length : 0 }))
+  } catch {
+    savedBookmarks.value = []
+    savedSnapshots.value = []
+  }
+}
+
+async function restoreBookmark(entry: { id: string; text: string }) {
+  if (!entry.text) return
+  draft.value = entry.text
+  showSaved.value = false
+  show('Bookmark dimuat ke kotak pesan — tekan Enter untuk mengirim ulang', 'success')
+}
+
+async function restoreSnapshot(entry: { id: string }) {
+  const doc = await loadDoc('snapshot', entry.id).catch(() => null)
+  const list = Array.isArray(doc?.messages) ? doc.messages : null
+  if (!list) {
+    show('Snapshot tidak ditemukan', 'error')
+    return
+  }
+  const ok = await confirmDialog({
+    title: 'Pulihkan snapshot?',
+    message: `Chat saat ini (${messages.value.length} pesan) akan diganti snapshot (${list.length} pesan). Tindakan ini tidak bisa dibatalkan.`,
+    confirmLabel: 'Pulihkan',
+    cancelLabel: 'Batal',
+  })
+  if (!ok) return
+  messages.value = list
+  showSaved.value = false
+  await saveChat(id, messages.value).catch(() => {})
+  scrollBottom()
+  show('Snapshot dipulihkan', 'success')
+}
+
 function editLast() {
   const last = [...messages.value].reverse().find((m) => m.role !== 'narration')
   if (!last) {
@@ -415,60 +508,9 @@ function magic() {
   show('Prompt enhancer added to your message')
 }
 
-function applyPreset(name: 'openai' | 'anthropic' | 'openrouter' | 'lmstudio' | 'deepseek') {
-  if (name === 'openai') {
-    opts.provider = 'openai'
-    opts.customUrl = 'https://api.openai.com/v1'
-    opts.model = 'gpt-4o-mini'
-  } else if (name === 'anthropic') {
-    opts.provider = 'claude'
-    opts.customUrl = 'https://api.anthropic.com/v1'
-    opts.model = 'claude-3-5-sonnet-latest'
-  } else if (name === 'openrouter') {
-    opts.provider = 'openai'
-    opts.customUrl = 'https://openrouter.ai/api/v1'
-    opts.model = 'openai/gpt-4o-mini'
-  } else if (name === 'deepseek') {
-    opts.provider = 'openai'
-    opts.customUrl = 'https://api.deepseek.com/v1'
-    opts.model = 'deepseek-chat'
-  } else {
-    opts.provider = 'openai'
-    opts.customUrl = 'http://127.0.0.1:1234/v1'
-  }
-  show(`Preset: ${name}`, 'success')
-}
 
-async function refreshKeys() {
-  try {
-    savedKeys.value = await listApiKeys()
-  } catch { /* banner global */ }
-}
 
-async function saveKeyToDb() {
-  if (!opts.apiKey.trim()) {
-    show('Isi API key dulu', 'error')
-    return
-  }
-  try {
-    const result = await saveApiKey(opts.provider, opts.apiKey.trim())
-    opts.apiKey = ''
-    await refreshKeys()
-    show(`API key tersimpan: ${result.hint}`, 'success')
-  } catch (e) {
-    show(e instanceof Error ? e.message : 'Gagal menyimpan API key', 'error')
-  }
-}
 
-async function removeKeyFromDb() {
-  try {
-    await deleteApiKey(opts.provider)
-    await refreshKeys()
-    show('API key tersimpan dihapus', 'success')
-  } catch (e) {
-    show(e instanceof Error ? e.message : 'Gagal menghapus API key', 'error')
-  }
-}
 
 async function regenerate() {
   if (loading.value) return
@@ -533,9 +575,6 @@ async function drawerDelete() {
 function drawerLeave() {
   goBack()
 }
-function drawerCharge() {
-  router.push('/me')
-}
 function drawerContinue() {
   router.push('/chats')
 }
@@ -544,6 +583,9 @@ function drawerProfile() {
 }
 function setResponseOptions(on: boolean) {
   responseOptionsOn.value = on
+  try { localStorage.setItem('yume_response_options', on ? '1' : '0') } catch { /* abaikan */ }
+  if (!on) responseOptions.value = []
+  show(on ? 'Response options on — saran balasan akan muncul di bawah balasan' : 'Response options off', 'info')
 }
 
 // History
@@ -577,9 +619,27 @@ async function removeChat(cid: string) {
   chatList.value = chatList.value.filter((x) => x.id !== cid)
 }
 
-async function onAvatarPick(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
+// Cropper sebelum upload avatar chat (1:1).
+const cropOpen = ref(false)
+const cropSrc = ref('')
+
+function onAvatarPick(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
+  cropSrc.value = URL.createObjectURL(file)
+  cropOpen.value = true
+}
+
+function closeCropper() {
+  cropOpen.value = false
+  if (cropSrc.value.startsWith('blob:')) URL.revokeObjectURL(cropSrc.value)
+  cropSrc.value = ''
+}
+
+async function onCropConfirm(file: File) {
+  closeCropper()
   try {
     avatarKey.value = await uploadAvatar(file, id)
     status.value = 'avatar tersimpan'
@@ -738,22 +798,10 @@ onMounted(async () => {
     plotPlugins.value = { memory: true, images: false, dice: false, ...(doc.plugins || {}) }
     await applyDocContext(doc)
   }
-  if (!hasSavedChat.value && !messages.value.length) {
-    const mock = getStoryDetail(id)
-    if (mock.episode.length) {
-      messages.value = mock.episode.map((m, idx) => ({
-        id: idx + 1,
-        role: m.role === 'character' ? 'character' : 'narration',
-        name: m.name,
-        text: m.text,
-      }))
-    }
-  }
   // Chat baru tanpa opening: minta AI menulis first message (narasi + dialog).
   if (!hasSavedChat.value && !messages.value.length) {
     await createFirstMessage()
   }
-  refreshKeys()
   schedulePulses()
   scrollBottom()
 })
@@ -768,6 +816,7 @@ onMounted(async () => {
       <button class="icon-btn" aria-label="Settings" @click="showSettings = !showSettings"><Settings :size="20" /></button>
       <button class="icon-btn" aria-label="Chat menu" @click="drawer = true"><Menu :size="22" /></button>
       <button class="icon-btn" aria-label="Chat history" @click="loadHistory"><Clock :size="20" /></button>
+      <button class="icon-btn" aria-label="Bookmarks and snapshots" @click="loadSavedItems"><Bookmark :size="20" /></button>
     </header>
 
     <!-- History -->
@@ -790,23 +839,26 @@ onMounted(async () => {
       </div>
     </section>
 
+    <!-- Bookmarks & snapshots: pemulihan item yang pernah disimpan -->
+    <section v-if="showSaved" class="border-b border-line bg-panel p-2">
+      <div class="mb-1 flex items-center justify-between">
+        <span class="text-[11px] text-muted">Tersimpan di chat ini</span>
+        <button class="text-[10px] text-muted" @click="showSaved = false">Tutup</button>
+      </div>
+      <p v-if="!savedBookmarks.length && !savedSnapshots.length" class="px-1 py-3 text-[11px] text-muted">Belum ada bookmark atau snapshot. Pakai menu drawer (Bookmarks / Capture Chat) untuk menyimpan.</p>
+      <div v-for="b in savedBookmarks" :key="'bm-' + b.id" class="flex items-center gap-1 border-b border-line/50 py-1 last:border-0">
+        <span class="min-w-0 flex-1 truncate text-[11px]">{{ b.text || '(kosong)' }}</span>
+        <button class="text-[10px] text-emerald-400" @click="restoreBookmark(b)">Pakai</button>
+      </div>
+      <div v-for="s in savedSnapshots" :key="'sn-' + s.id" class="flex items-center gap-1 border-b border-line/50 py-1 last:border-0">
+        <span class="min-w-0 flex-1 truncate text-[11px]">{{ s.title || 'Snapshot' }} · {{ s.count || 0 }} pesan</span>
+        <button class="text-[10px] text-emerald-400" @click="restoreSnapshot(s)">Pulihkan</button>
+      </div>
+    </section>
+
     <!-- Settings -->
-    <section v-if="showSettings" class="grid grid-cols-2 gap-2 border-b border-line bg-panel p-2 text-[11px]">
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Backend URL</span><input v-model="base" class="rounded border border-line bg-card px-1.5 py-1 outline-none" @change="connect" /></label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Model</span><input v-model="opts.model" class="rounded border border-line bg-card px-1.5 py-1 outline-none" /></label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Provider</span>
-        <select v-model="opts.provider" class="rounded border border-line bg-card px-1.5 py-1 outline-none">
-          <option value="openai">openai</option><option value="openai-compatible">openai compatible</option><option value="claude">anthropic / claude</option><option value="anthropic-compatible">anthropic compatible</option><option value="gemini">gemini</option><option value="cohere">cohere</option><option value="mistral">mistral</option><option value="xai">xai</option><option value="openrouter">openrouter</option><option value="deepseek">deepseek</option><option value="router">custom router</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Context size (token)</span><input v-model.number="opts.contextSize" type="number" min="512" step="256" class="rounded border border-line bg-card px-1.5 py-1 outline-none" /></label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Max output (token)</span><input v-model.number="opts.maxTokens" type="number" min="1" step="64" class="rounded border border-line bg-card px-1.5 py-1 outline-none" /></label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Temperature</span><input v-model.number="opts.temperature" type="number" min="0" max="2" step="0.1" class="rounded border border-line bg-card px-1.5 py-1 outline-none" /></label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Director</span>
-        <select v-model.number="opts.directorIntensity" class="rounded border border-line bg-card px-1.5 py-1 outline-none">
-          <option :value="0">Low</option><option :value="1">Normal</option><option :value="2">High</option>
-        </select>
-      </label>
+    <section v-if="showSettings" class="border-b border-line bg-panel p-2 text-[11px]">
+      <div class="grid grid-cols-2 gap-2">
       <label class="flex flex-col gap-0.5"><span class="text-muted">Pulse interval (s)</span><input v-model.number="worldInterval" type="number" min="30" step="10" class="rounded border border-line bg-card px-1.5 py-1 outline-none" /></label>
       <label class="col-span-2 flex items-center gap-2 rounded border border-line bg-card px-2 py-1 text-xs">
         <input v-model="worldAuto" type="checkbox" class="accent-brand" />
@@ -824,12 +876,14 @@ onMounted(async () => {
         <input v-model="opts.multiSpeaker" type="checkbox" class="accent-brand" @change="persist" />
         <span>Multi-speaker bubbles — model menulis label <code>Nama:</code> per giliran (NPC dapat bubble sendiri)</span>
       </label>
+      </div>
       <p v-if="worldState?.sampling" class="col-span-2 rounded border border-line bg-card px-2 py-1 text-[10px] text-muted">
         Fase: <span class="text-white/80">{{ worldState.sampling.phase }}</span> · temp {{ worldState.sampling.temperature }} · top_p {{ worldState.sampling.topP }} · freq {{ worldState.sampling.frequencyPenalty }} · presence {{ worldState.sampling.presencePenalty }}
       </p>
       <button class="col-span-2 rounded border border-line bg-card px-2 py-1 text-[11px] text-muted hover:text-white" @click="cleanRepeatedReplies">
         Bersihkan balasan berulang di chat ini
       </button>
+      <ModelSettingsPanel variant="compact" show-connection />
       <label class="col-span-2 flex items-center gap-2 rounded border border-line bg-card px-2 py-1 text-xs">
         <input v-model="opts.nsfw" type="checkbox" class="accent-brand" @change="persist" />
         <span>NSFW Ready — prompt NSFW paling atas</span>
@@ -840,55 +894,6 @@ onMounted(async () => {
         <span class="text-muted">Persona user (dipakai di prompt)</span>
         <textarea v-model="opts.personaDescription" rows="3" placeholder="Siapa kamu di cerita ini: latar belakang, kepribadian, cara bicara..." class="w-full resize-none rounded border border-line bg-card px-2 py-1.5 text-xs outline-none focus:border-brand" @change="persist" />
       </label>
-      <label class="col-span-2 flex flex-col gap-0.5">
-        <span class="text-muted">Glosarium (nama/istilah yang wajib konsisten; satu per baris)</span>
-        <textarea v-model="opts.glossary" rows="3" placeholder="Ari: panggilan tetap untuk Arun&#10;Lonceng Tenggelam: nama artefak, jangan diterjemahkan" class="w-full resize-none rounded border border-line bg-card px-2 py-1.5 text-xs outline-none focus:border-brand" @change="persist" />
-      </label>
-      <details class="col-span-2 rounded border border-line bg-card px-2 py-1 text-xs">
-        <summary class="cursor-pointer text-muted">Advanced sampling</summary>
-        <div class="mt-2 grid grid-cols-2 gap-2">
-          <label class="col-span-2 flex flex-col gap-0.5"><span class="text-muted">Penalty mode</span>
-            <select v-model="opts.penaltyMode" class="rounded border border-line bg-panel px-1.5 py-1 outline-none" @change="persist">
-              <option value="auto">Auto</option><option value="openai">OpenAI-style</option><option value="llama">llama.cpp</option><option value="vllm">vLLM</option><option value="off">Off</option>
-            </select>
-          </label>
-          <label class="flex flex-col gap-0.5"><span class="text-muted">top_p</span><input v-model.number="opts.topP" type="number" min="0" max="1" step="0.01" class="rounded border border-line bg-panel px-1.5 py-1 outline-none" @change="persist" /></label>
-          <label class="flex flex-col gap-0.5"><span class="text-muted">frequency</span><input v-model.number="opts.frequencyPenalty" type="number" min="-2" max="2" step="0.1" class="rounded border border-line bg-panel px-1.5 py-1 outline-none" @change="persist" /></label>
-          <label class="flex flex-col gap-0.5"><span class="text-muted">presence</span><input v-model.number="opts.presencePenalty" type="number" min="-2" max="2" step="0.1" class="rounded border border-line bg-panel px-1.5 py-1 outline-none" @change="persist" /></label>
-          <label class="flex flex-col gap-0.5"><span class="text-muted">repeat</span><input v-model.number="opts.repeatPenalty" type="number" min="0.8" max="2" step="0.01" class="rounded border border-line bg-panel px-1.5 py-1 outline-none" @change="persist" /></label>
-          <label class="col-span-2 flex flex-col gap-0.5"><span class="text-muted">Stop sequences</span><textarea v-model="opts.stop" rows="2" placeholder="Satu per baris, maks 4" class="resize-none rounded border border-line bg-panel px-1.5 py-1 text-xs outline-none" @change="persist" /></label>
-        </div>
-      </details>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Instruct</span>
-        <select v-model="opts.instructPreset" class="rounded border border-line bg-card px-1.5 py-1 outline-none">
-          <option value="none">none</option><option value="alpaca">alpaca</option><option value="vicuna">vicuna</option><option value="llama3">llama3</option><option value="chatml">chatml</option><option value="zephyr">zephyr</option><option value="mistral">mistral</option><option value="openchat">openchat</option><option value="orca">orca</option><option value="phind">phind</option><option value="deepseek">deepseek</option><option value="synatra">synatra</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-0.5"><span class="text-muted">Reasoning</span>
-        <select v-model="opts.reasoningName" class="rounded border border-line bg-card px-1.5 py-1 outline-none">
-          <option>Think XML</option><option>Think Markdown</option><option>DeepSeek R1</option><option>Details</option><option>None</option>
-        </select>
-      </label>
-      <div class="col-span-2 flex flex-wrap gap-1">
-        <span class="mr-1 self-center text-[10px] text-muted">Preset:</span>
-        <button class="rounded border border-line px-2 py-0.5 text-[10px]" @click="applyPreset('openai')">OpenAI</button>
-        <button class="rounded border border-line px-2 py-0.5 text-[10px]" @click="applyPreset('anthropic')">Anthropic</button>
-        <button class="rounded border border-line px-2 py-0.5 text-[10px]" @click="applyPreset('openrouter')">OpenRouter</button>
-        <button class="rounded border border-line px-2 py-0.5 text-[10px]" @click="applyPreset('deepseek')">DeepSeek</button>
-        <button class="rounded border border-line px-2 py-0.5 text-[10px]" @click="applyPreset('lmstudio')">LM Studio</button>
-      </div>
-      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-muted">Custom URL (kosong = default provider)</span><input v-model="opts.customUrl" placeholder="https://api.openai.com/v1" class="rounded border border-line bg-card px-1.5 py-1 outline-none" /></label>
-      <label class="col-span-2 flex flex-col gap-0.5">
-        <span class="text-muted">API Key (BYOK)</span>
-        <input v-model="opts.apiKey" type="password" autocomplete="off" placeholder="Masukkan API key sekali, lalu simpan ke database" class="rounded border border-line bg-card px-1.5 py-1 outline-none" />
-        <span class="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
-          <button class="rounded border border-line px-2 py-0.5" @click="saveKeyToDb">Simpan ke DB</button>
-          <button v-if="savedKey" class="rounded border border-line px-2 py-0.5 text-red-300" @click="removeKeyFromDb">Hapus key</button>
-          <span v-if="savedKey" class="text-emerald-400">Tersimpan: {{ savedKey.hint }}</span>
-          <span v-else class="text-muted">Belum ada key tersimpan untuk provider ini</span>
-        </span>
-      </label>
-      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-muted">API Token (opsional)</span><input v-model="apiToken" type="password" autocomplete="off" class="rounded border border-line bg-card px-1.5 py-1 outline-none" @change="persist" /></label>
       <p v-if="contextUsage" class="col-span-2 rounded border border-line bg-card px-2 py-1 text-[10px] text-muted">
         Context: {{ contextUsage.usedTokens }} / {{ contextUsage.contextSize }} token · history {{ contextUsage.keptMessages }}/{{ contextUsage.totalMessages }} pesan · {{ contextUsage.droppedMessages }} dipotong
         <span v-if="breakdownText" class="mt-1 block text-white/60">{{ breakdownText }}</span>
@@ -1004,10 +1009,21 @@ onMounted(async () => {
       @leave="drawerLeave"
       @bookmarks="bookmark"
       @capture="snapshot"
-      @charge="drawerCharge"
       @continue="drawerContinue"
       @profile="drawerProfile"
       @response-options="setResponseOptions"
     />
+
+    <AppSheet v-model="cropOpen" title="Crop avatar">
+      <ImageCropper
+        v-if="cropOpen && cropSrc"
+        :src="cropSrc"
+        :aspect="1"
+        :max-size="800"
+        title="Crop avatar"
+        @confirm="onCropConfirm"
+        @cancel="closeCropper"
+      />
+    </AppSheet>
   </div>
 </template>

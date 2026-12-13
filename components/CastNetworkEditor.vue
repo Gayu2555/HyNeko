@@ -4,7 +4,7 @@ import { ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
 import { useApi } from '~/composables/useApi'
 import { useToast } from '~/composables/useToast'
 // @ts-ignore - pure JS metadata shared with the server engine
-import { CAST_TABS, RELATIONSHIP_FIELDS, FACTION_FIELDS, removeCastCharacter } from '~~/packages/st-core/src/story-cast.js'
+import { CAST_TABS, RELATIONSHIP_FIELDS, FACTION_FIELDS, removeCastCharacter } from '~~/packages/st-core/src/index.js'
 
 const props = defineProps<{ data: any; tab: string }>()
 const emit = defineEmits<{ 'update:tab': [string]; touch: [] }>()
@@ -61,12 +61,29 @@ function pickAvatar(index: number) {
   avatarInput.value?.click()
 }
 
-async function onAvatarFile(event: Event) {
+// Cropper sebelum upload foto karakter (1:1).
+const cropOpen = ref(false)
+const cropSrc = ref('')
+
+function onAvatarFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  if (!props.data?.characters?.[pendingAvatarIndex]) return
+  cropSrc.value = URL.createObjectURL(file)
+  cropOpen.value = true
+}
+
+function closeCropper() {
+  cropOpen.value = false
+  if (cropSrc.value.startsWith('blob:')) URL.revokeObjectURL(cropSrc.value)
+  cropSrc.value = ''
+}
+
+async function onCropConfirm(file: File) {
   const index = pendingAvatarIndex
+  closeCropper()
   const character = props.data?.characters?.[index]
   if (!character) return
   uploadingIndex.value = index
@@ -387,5 +404,17 @@ const areaClass = 'w-full resize-none rounded-lg border border-line bg-card px-2
     </template>
 
     <input ref="avatarInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" class="hidden" @change="onAvatarFile" />
+
+    <AppSheet v-model="cropOpen" title="Crop foto karakter">
+      <ImageCropper
+        v-if="cropOpen && cropSrc"
+        :src="cropSrc"
+        :aspect="1"
+        :max-size="800"
+        title="Crop foto karakter"
+        @confirm="onCropConfirm"
+        @cancel="closeCropper"
+      />
+    </AppSheet>
   </div>
 </template>

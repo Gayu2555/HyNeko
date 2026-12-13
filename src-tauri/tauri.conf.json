@@ -6,24 +6,30 @@
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:3000",
-    "beforeBuildCommand": "npm run generate",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../.output/public"
   },
   "app": {
     "windows": [
       {
-        "title": "yume-sillytavern",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "Yume SillyTavern",
+        "width": 480,
+        "height": 900,
+        "minWidth": 360,
+        "minHeight": 640,
+        "resizable": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' http://127.0.0.1:*; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* https: ws://127.0.0.1:* wss:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": ["binaries/yume-server"],
+    "resources": ["../.output/server/**/*"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -31,5 +37,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "shell": {
+      "open": false
+    }
   }
 }

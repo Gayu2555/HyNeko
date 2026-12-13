@@ -74,38 +74,6 @@ export function composePersona(profile?: Profile | null, maxChars = 1200): strin
   return (body ? `Name: ${name}\n${body}` : fallback).slice(0, maxChars)
 }
 
-export interface PieceEntry {
-  id: string
-  label: string
-  amount: number
-  at: number
-}
-
-/** Saldo Pieces (mata uang in-app). */
-export const usePieces = () =>
-  useState<number>('pieces', () => Number(localStorage.getItem('yume_pieces') || 0))
-
-/** Riwayat transaksi Pieces. */
-export const usePieceLog = () =>
-  useState<PieceEntry[]>('piece-log', () => {
-    try {
-      return JSON.parse(localStorage.getItem('yume_piece_log') || '[]')
-    } catch {
-      return []
-    }
-  })
-
-/** Pengaturan auto top-up Pieces. */
-export const useAutoTopUp = () =>
-  useState<{ enabled: boolean; amount: number }>('auto-top-up', () => {
-    try {
-      return JSON.parse(localStorage.getItem('yume_auto_topup') || '{"enabled":false,"amount":100}')
-    } catch {
-      return { enabled: false, amount: 100 }
-    }
-  })
-
-/** Tambah/kurangi Pieces sekaligus mencatat riwayatnya. */
 /** Muat/simpan profil dari backend (doc `profile`, id `me`). */
 export function useProfileBackend() {
   const profile = useProfile()
@@ -134,25 +102,4 @@ export function useProfileBackend() {
   }
 
   return { profile, loaded, loadProfile, saveProfile }
-}
-
-export function usePiecesWallet() {
-  const pieces = usePieces()
-  const log = usePieceLog()
-
-  function persist() {
-    localStorage.setItem('yume_pieces', String(pieces.value))
-    localStorage.setItem('yume_piece_log', JSON.stringify(log.value))
-  }
-
-  function addPieces(amount: number, label: string) {
-    pieces.value = Math.max(0, pieces.value + amount)
-    log.value = [
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, label, amount, at: Date.now() },
-      ...log.value,
-    ].slice(0, 50)
-    persist()
-  }
-
-  return { pieces, log, addPieces }
 }

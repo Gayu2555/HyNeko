@@ -1,5 +1,6 @@
-// Reasoning penuh — tanpa dependensi.
-// Template, auto-parse, strip, hidden blocks, effort.
+// Reasoning — implementasi KANONIK tunggal (dipakai server dan klien).
+// Template, auto-parse, strip. Klien TIDAK boleh meniru logika ini:
+// stripReasoningText di sini adalah satu-satunya sumber kebenaran.
 // Lisensi turunan: AGPL-3.0.
 
 /**
@@ -7,30 +8,29 @@
  * @property {string} name
  * @property {string} prefix
  * @property {string} suffix
- * @property {string} separator
  */
 
 /**
  * @type {ReasoningTemplate[]}
  */
 export const DEFAULT_REASONING_TEMPLATES = [
-    { name: 'Think XML', prefix: '<thinking>', suffix: '</thinking>', separator: '\n' },
-    { name: 'Think Markdown', prefix: '**Thinking**\n\n', suffix: '\n\n**Answer**\n\n', separator: '\n' },
-    { name: 'DeepSeek R1', prefix: '<｜begin▁thinking｜>', suffix: '<｜end▁thinking｜>', separator: '\n' },
-    { name: 'Details', prefix: '<details>\n', suffix: '\n</details>\n\n', separator: '\n' },
-    { name: 'None', prefix: '', suffix: '', separator: '' },
+    { name: 'Think XML', prefix: '<thinking>', suffix: '</thinking>' },
+    { name: 'Think Markdown', prefix: '**Thinking**\n\n', suffix: '\n\n**Answer**\n\n' },
+    { name: 'DeepSeek R1', prefix: '<｜begin▁thinking｜>', suffix: '<｜end▁thinking｜>' },
+    { name: 'Details', prefix: '<details>\n', suffix: '\n</details>\n\n' },
+    { name: 'None', prefix: '', suffix: '' },
 ];
 
 /**
- * Peta usaha reasoning per model (opsional).
- * @type {Record<string,string>}
+ * Cari template berdasarkan nama (case-insensitive, trim).
+ * @param {string} name
+ * @returns {ReasoningTemplate|null}
  */
-export const REASONING_EFFORT_MAP = {
-    'gpt-5': 'high',
-    'o3': 'high',
-    'o4-mini': 'medium',
-    'deepseek-r1': 'high',
-};
+export function findReasoningTemplate(name) {
+    const needle = String(name || '').trim().toLowerCase();
+    if (!needle || needle === 'none') return null;
+    return DEFAULT_REASONING_TEMPLATES.find((t) => t.name.toLowerCase() === needle) || null;
+}
 
 /**
  * Membungkus teks dengan template reasoning.
@@ -45,6 +45,9 @@ export function applyReasoning(text, template) {
 
 /**
  * Memisahkan reasoning dari konten akhir (auto-parse).
+ * Semantik kanonik: prefix HARUS di awal teks. Bila suffix tidak ditemukan,
+ * SELURUH sisa teks dianggap reasoning dan content dikosongkan — thinking
+ * tak-tertutup TIDAK PERNAH bocor ke balasan final.
  * @param {string} raw
  * @param {ReasoningTemplate} template
  * @returns {{reasoning: string, content: string}}
@@ -57,7 +60,6 @@ export function parseReasoning(raw, template) {
     const body = raw.slice(template.prefix.length);
     const end = template.suffix ? body.indexOf(template.suffix) : -1;
     if (end === -1) {
-        // Suffix tak ditemukan: anggap seluruh body sebagai reasoning.
         return { reasoning: body, content: '' };
     }
     const reasoning = body.slice(0, end);
@@ -66,13 +68,27 @@ export function parseReasoning(raw, template) {
 }
 
 /**
- * Hapus blok reasoning dari teks (untuk tampilan).
+ * Hapus blok reasoning dari teks (untuk tampilan/streaming).
  * @param {string} raw
  * @param {ReasoningTemplate} template
  * @returns {string}
  */
 export function stripReasoning(raw, template) {
     return parseReasoning(raw, template).content;
+}
+
+/**
+ * Helper berbasis nama untuk klien (pengganti stripReasoningText lama di
+ * composable): cari template berdasarkan nama, lalu strip dengan semantik
+ * kanonik (tak-tertutup = disembunyikan total, tidak bocor).
+ * @param {string} text
+ * @param {string} templateName - mis. dari opts.reasoningName
+ * @returns {string}
+ */
+export function stripReasoningText(text, templateName) {
+    const template = findReasoningTemplate(templateName);
+    if (!template) return text;
+    return stripReasoning(text, template);
 }
 
 /**

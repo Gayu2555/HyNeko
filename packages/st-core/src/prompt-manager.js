@@ -1,7 +1,7 @@
 // Prompt Manager — susun urutan blok prompt secara deklaratif.
 // Tanpa dependensi. Lisensi turunan: AGPL-3.0.
 
-import { expandMacros } from './macros.js';
+import { expandHistoryContent, expandMacros } from './macros.js';
 import { DEFAULT_PROMPT_BLOCKS } from './prompt-blocks.js';
 
 export { DEFAULT_PROMPT_BLOCKS };
@@ -36,8 +36,13 @@ export { DEFAULT_PROMPT_BLOCKS };
 function renderBlockContent(block, placeholders, macros) {
     let content = block.content || '';
     for (const [key, value] of Object.entries(placeholders)) {
-        content = content.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), value);
+        // Ganti via fungsi replacer: nilai tidak pernah ditafsirkan sebagai
+        // pola khusus $ ($$, $&, $', $`) oleh String.replace.
+        content = content.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => value);
     }
+    // Expand makro SEKALI di sini (render akhir blok). Konteks placeholder
+    // (managerCtx) harus MENTAH — jangan expand sebelum substitusi, agar
+    // {{random}}/{{roll}}/{{setvar}} hanya dievaluasi satu kali.
     return expandMacros(content, macros).trim();
 }
 
@@ -47,7 +52,13 @@ function renderBlockContent(block, placeholders, macros) {
  * @param {PromptManagerContext} ctx
  * @returns {{id:string,name:string,role:string,messages:import('./prompt-builder.js').ChatMessage[]}[]}
  */
-export function renderPromptManagerParts(blocks, ctx = {}) {
+ export function renderPromptManagerParts(blocks, ctx = {}) {
+    const chatBlock = blocks.find((block) => block.id === 'history');
+
+    if (!chatBlock || chatBlock.enabled === false) {
+        console.warn('[Prompt Manager] Chat block (history) is disabled. Enable it in settings.');
+    }
+
     const macros = ctx.macros || {};
     const sections = [];
 
@@ -70,9 +81,11 @@ export function renderPromptManagerParts(blocks, ctx = {}) {
         if (block.enabled === false) continue;
 
         if (block.role === 'chat') {
+            // Konten history hanya boleh makro allowlist (char/user/roll/…) —
+            // tidak ada setvar/env/file dari teks percakapan.
             const messages = (ctx.chatHistory || []).map((m) => ({
                 role: m.role,
-                content: expandMacros(m.content || '', macros),
+                content: expandHistoryContent(m.content || '', macros),
                 ...(m.name ? { name: m.name } : {}),
             }));
             sections.push({ id: block.id, name: block.name || block.id, role: 'chat', messages });
@@ -89,7 +102,7 @@ export function renderPromptManagerParts(blocks, ctx = {}) {
     }
 
     return sections;
-}
+ }
 
 /**
  * Render blok menjadi messages.

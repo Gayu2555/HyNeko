@@ -1,6 +1,13 @@
 // Object storage (S3 / MinIO) via env untuk st-core.
 // Env: AWS_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 //      AWS_DEFAULT_REGION, AWS_BUCKET, AWS_USE_PATH_STYLE_ENDPOINT
+//
+// Namespace per-user: setiap key logis dipetakan server ke
+//   users/{userHandle}/{key}      (key baru / milik user yang login)
+//   key apa adanya               (legacy, HANYA untuk user 'default')
+// Tanpa sesi/token, user selalu 'default', jadi objek lama tetap terbaca.
+// Pengguna selain 'default' tidak pernah bisa membaca/menulis/menghapus
+// key mentah di luar namespacenya — bahkan bila tahu persis key tersebut.
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 /** @type {S3Client | null} */
@@ -42,6 +49,29 @@ export async function initObjectStore() {
  */
 export function isObjectStoreReady() {
     return ready;
+}
+
+function safeHandle(value) {
+    const handle = String(value || '').trim();
+    return /^[A-Za-z0-9_-]{1,64}$/.test(handle) ? handle : 'default';
+}
+
+/**
+ * Petakan key logis dari klien ke key fisik di bucket.
+ * - user != 'default': selalu di bawah users/{handle}/…
+ *   (prefix users/{handle}/ yang sudah ada tidak digandakan)
+ * - user == 'default': key apa adanya (kompatibilitas data lama)
+ * @param {string} userHandle
+ * @param {string} key
+ * @returns {string}
+ */
+export function scopedObjectKey(userHandle, key) {
+    const handle = safeHandle(userHandle);
+    const clean = String(key || '');
+    if (handle === 'default') return clean;
+    const prefix = `users/${handle}/`;
+    if (clean.startsWith(prefix)) return clean;
+    return `${prefix}${clean}`;
 }
 
 /**

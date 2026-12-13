@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { stories } from '~/composables/useMockData'
+definePageMeta({ middleware: ['auth'], auth: true })
 import { useApi } from '~/composables/useApi'
 
 const { listChatsMeta, cleanupChatsWithoutPlot, chatRevision } = useApi()

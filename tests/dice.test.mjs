@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isRollCommand, parseRoll, rollDice } from '../packages/st-core/src/dice.js'
+import { isRollCommand, parseRoll, rollDice } from '../packages/st-core/src/index.js'
 
 test('valid roll commands are parsed', () => {
   assert.deepEqual(parseRoll('/roll 1d20'), { count: 1, sides: 20, modifier: 0 })

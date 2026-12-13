@@ -1,8 +1,142 @@
 // Document store — Postgres + Redis cache untuk st-core.
+import { createHash, randomUUID } from 'node:crypto';
 import { getPool, getRedis, isDbReady } from './db.js';
+import { hashPassword, verifyPassword, generateSessionToken, normalizeEmail, normalizeUsername } from './auth.js';
 
 const PREFIX = 'yume:doc:';
 const TTL = 3600;
+
+/** Umur sesi: 30 hari dalam milidetik. */
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Token sesi hanya disimpan sebagai hash SHA-256, tidak pernah mentah. */
+function sessionTokenHash(token) {
+    return createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+/**
+ * Cari pengguna berdasarkan email atau username (case-insensitive).
+ * @param {{email?: string, username?: string}} query
+ * @returns {Promise<any|null>}
+ */
+export async function findUser(query) {
+    if (!isDbReady()) throw new Error('database belum siap');
+    const pool = getPool();
+    if (!pool) return null;
+    const res = await pool.query(
+        `SELECT id, email, username, password_hash, birth_date, created_at
+         FROM users WHERE email = $1 OR username = $2 LIMIT 1`,
+        [normalizeEmail(query.email), normalizeUsername(query.username)],
+    );
+    return res.rows[0] || null;
+}
+
+/**
+ * Buat akun baru. Melempar error dengan .status untuk email/username yang sudah dipakai.
+ * Akun PERTAMA otomatis mewarisi dokumen milik user 'default' (data sebelum login ada).
+ * @param {{email: string, username: string, password: string, birthDate: string}} input
+ * @returns {Promise<{user: any, inheritedDefault: boolean}>}
+ */
+export async function createUser(input) {
+    if (!isDbReady()) throw new Error('database belum siap');
+    const pool = getPool();
+    if (!pool) throw new Error('database belum siap');
+    const email = normalizeEmail(input.email);
+    const username = normalizeUsername(input.username);
+    const existing = await findUser({ email, username });
+    if (existing) {
+        const error = new Error(existing.email === email ? 'Email sudah terdaftar' : 'Username sudah dipakai');
+        error.status = 409;
+        throw error;
+    }
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const count = await client.query('SELECT COUNT(*)::int AS n FROM users');
+        const inherit = Number(count.rows[0]?.n) === 0;
+        const id = randomUUID();
+        const now = Date.now();
+        await client.query(
+            `INSERT INTO users (id, email, username, password_hash, birth_date, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [id, email, username, hashPassword(input.password), input.birthDate, now],
+        );
+        if (inherit) {
+            // Pindahkan semua dokumen user 'default' ke akun pertama.
+            await client.query(
+                `UPDATE documents SET user_handle = $1 WHERE user_handle = 'default'`,
+                [id],
+            );
+        }
+        await client.query('COMMIT');
+        const user = { id, email, username, birth_date: input.birthDate, created_at: now };
+        return { user, inheritedDefault: inherit };
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+/**
+ * Login: verifikasi password, lalu buat sesi. Mengembalikan token mentah SEKALI
+ * untuk dipasang di cookie HttpOnly; DB hanya menyimpan hash-nya.
+ * @param {{email: string, password: string}} input
+ * @returns {Promise<{user: any, token: string}|null>} null bila kredensial salah.
+ */
+export async function loginUser(input) {
+    if (!isDbReady()) throw new Error('database belum siap');
+    const user = await findUser({ email: input.email });
+    // Selalu verifikasi (bahkan tanpa user) agar durasi tidak membocorkan ada/tidaknya email.
+    const ok = verifyPassword(input.password, user ? user.password_hash : '');
+    if (!user || !ok) return null;
+    const pool = getPool();
+    if (!pool) return null;
+    const token = generateSessionToken();
+    const now = Date.now();
+    await pool.query(
+        `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)`,
+        [sessionTokenHash(token), user.id, now, now + SESSION_TTL_MS],
+    );
+    const { password_hash, ...safe } = user;
+    return { user: safe, token };
+}
+
+/**
+ * Ambil pengguna dari token sesi. Mengembalikan null bila tidak valid/kedaluwarsa.
+ * @param {string} token
+ * @returns {Promise<any|null>}
+ */
+export async function getUserBySession(token) {
+    if (!isDbReady() || !token) return null;
+    const pool = getPool();
+    if (!pool) return null;
+    const res = await pool.query(
+        `SELECT u.id, u.email, u.username, u.birth_date, u.created_at, s.expires_at
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1`,
+        [sessionTokenHash(token)],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    if (Number(row.expires_at) <= Date.now()) {
+        await pool.query('DELETE FROM sessions WHERE token_hash = $1', [sessionTokenHash(token)]).catch(() => {});
+        return null;
+    }
+    delete row.expires_at;
+    return row;
+}
+
+/**
+ * Hapus sesi (logout).
+ * @param {string} token
+ */
+export async function deleteSession(token) {
+    if (!isDbReady() || !token) return;
+    const pool = getPool();
+    if (pool) await pool.query('DELETE FROM sessions WHERE token_hash = $1', [sessionTokenHash(token)]).catch(() => {});
+}
 
 /**
  * @param {string} user
@@ -144,6 +278,36 @@ export async function listDocs(user, type) {
     if (!pool) return [];
     const res = await pool.query('SELECT id FROM documents WHERE user_handle=$1 AND type=$2 ORDER BY id', [user, type]);
     return res.rows.map((r) => r.id);
+}
+
+/**
+ * Daftar seluruh dokumen satu type beserta data + updated_at + status like
+ * dalam SATU query (anti N+1). Menggantikan pola list → load per-id →
+ * load dokumen like di klien.
+ * @param {string} user
+ * @param {string} type
+ * @returns {Promise<{id:string, data:any, updatedAt:number, liked:boolean}[]>}
+ */
+export async function listData(user, type) {
+    if (!isDbReady()) throw new Error('database belum siap');
+    const pool = getPool();
+    if (!pool) return [];
+    const res = await pool.query(
+        `SELECT d.id, d.data, d.updated_at,
+                COALESCE(l.data->>'liked', 'false') = 'true' AS liked
+         FROM documents d
+         LEFT JOIN documents l
+           ON l.user_handle = d.user_handle AND l.type = 'like' AND l.id = d.id
+         WHERE d.user_handle = $1 AND d.type = $2
+         ORDER BY d.updated_at DESC, d.id`,
+        [user, type],
+    );
+    return res.rows.map((r) => ({
+        id: r.id,
+        data: r.data,
+        updatedAt: Number(r.updated_at) || 0,
+        liked: r.liked === true,
+    }));
 }
 
 /**

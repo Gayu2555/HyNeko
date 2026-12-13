@@ -8,7 +8,7 @@ import {
   searchSourcebooks,
   searchStories,
   topTags,
-} from '../packages/st-core/src/discovery.js'
+} from '../packages/st-core/src/index.js'
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0)
 const DAY = 86_400_000

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Home, Heart, Bookmark, MessageCircle, BookUser, BookOpen, ThumbsUp, CircleHelp, AlignLeft, ChevronDown, Link2, Flag, Share2, PartyPopper } from 'lucide-vue-next'
-import { getStoryDetail, type StoryDetail, type Sourcebook } from '~/composables/useStoryDetail'
+import { ChevronLeft, ChevronRight, Home, Heart, MessageCircle, BookUser, BookOpen, CircleHelp, AlignLeft, ChevronDown, Link2, Share2 } from 'lucide-vue-next'
+import { emptyStoryDetail, type StoryDetail, type Sourcebook } from '~/composables/useStoryDetail'
 import { useApi } from '~/composables/useApi'
 import { useLibrary } from '~/composables/useLibrary'
 import { plotToDetail, sourcebooksForDoc } from '~/composables/usePlotStory'
@@ -13,7 +13,9 @@ const id = String(route.params.id)
 const { loadDoc, listDocs, getObjectDataUrl, toggleLike } = useApi()
 const { show } = useToast()
 const { stories: libraryStories, load: loadLibrary } = useLibrary()
-const story = ref<StoryDetail>(getStoryDetail(id))
+const story = ref<StoryDetail>(emptyStoryDetail(id))
+const storyNotFound = ref(false)
+const storyLoading = ref(true)
 const avatarUrls = ref<Record<string, string>>({})
 const coverImageUrl = ref('')
 
@@ -42,47 +44,52 @@ function toTags(value: unknown): string[] {
 
 onMounted(async () => {
   loadLibrary()
-  const plotDoc = await loadDoc('plot', id).catch(() => null)
-  const storyDoc = plotDoc ? null : await loadDoc('story', id).catch(() => null)
-  const db = plotDoc || storyDoc
-  if (!db || !db.title) return
+  try {
+    const plotDoc = await loadDoc('plot', id).catch(() => null)
+    const storyDoc = plotDoc ? null : await loadDoc('story', id).catch(() => null)
+    const db = plotDoc || storyDoc
+    if (!db || !db.title) {
+      storyNotFound.value = true
+      return
+    }
+    const books = await sourcebooksForDoc(db, { loadDoc, listDocs })
+    // Like disimpan di dokumen terpisah agar tidak menimpa suntingan plot.
+    const like = await loadDoc('like', id).catch(() => null)
+    const likedNow = like?.liked === true
+    if (plotDoc) {
+      sourceType.value = 'plot'
+      const detail = { ...emptyStoryDetail(id), ...plotToDetail(plotDoc, books), id }
+      detail.likes = (Number(plotDoc.likes) || 0) + (likedNow ? 1 : 0)
+      story.value = detail
+      liked.value = likedNow
+      return
+    }
 
-  const base = getStoryDetail(id)
-  const books = await sourcebooksForDoc(db, { loadDoc, listDocs })
-  // Like disimpan di dokumen terpisah agar tidak menimpa suntingan plot.
-  const like = await loadDoc('like', id).catch(() => null)
-  const likedNow = like?.liked === true
-  if (plotDoc) {
-    sourceType.value = 'plot'
-    const detail = { ...base, ...plotToDetail(plotDoc, books), id }
-    detail.likes = (Number(plotDoc.likes) || 0) + (likedNow ? 1 : 0)
-    story.value = detail
+    sourceType.value = 'story'
+    story.value = {
+      ...emptyStoryDetail(id),
+      id,
+      title: db.title,
+      summary: db.desc || db.description || '',
+      disclaimer: String(db.disclaimer || 'Cerita fiksi. Semua nama, karakter, dan peristiwa adalah rekaan. Konten dapat mengandung tema dewasa.'),
+      cover: db.cover || 'from-indigo-500 via-violet-600 to-slate-900',
+      coverImage: String(db.coverImage || ''),
+      headline: String(db.headline || ''),
+      chatCount: String(db.count || '0'),
+      likes: (Number(db.likes) || 0) + (likedNow ? 1 : 0),
+      likedByUser: likedNow,
+      tags: toTags(db.tags).length ? toTags(db.tags) : ['Story'],
+      about: Array.isArray(db.about) ? db.about : [],
+      characters: Array.isArray(db.characters) ? db.characters : [],
+      sourcebooks: books,
+      episode: Array.isArray(db.episode) ? db.episode : [],
+      released: db.released || '',
+      updated: db.updated || '',
+    }
     liked.value = likedNow
-    return
+  } finally {
+    storyLoading.value = false
   }
-
-  sourceType.value = 'story'
-  story.value = {
-    ...base,
-    id,
-    title: db.title,
-    summary: db.desc || db.description || base.summary,
-    disclaimer: String(db.disclaimer || 'Cerita fiksi. Semua nama, karakter, dan peristiwa adalah rekaan. Konten dapat mengandung tema dewasa.'),
-    cover: db.cover || base.cover,
-    coverImage: String(db.coverImage || ''),
-    headline: String(db.headline || ''),
-    chatCount: String(db.count || base.chatCount),
-    likes: (Number(db.likes) || 0) + (likedNow ? 1 : 0),
-    likedByUser: likedNow,
-    tags: toTags(db.tags).length ? toTags(db.tags) : base.tags,
-    about: Array.isArray(db.about) ? db.about : base.about,
-    characters: Array.isArray(db.characters) ? db.characters : base.characters,
-    sourcebooks: books,
-    episode: Array.isArray(db.episode) ? db.episode : base.episode,
-    released: db.released || base.released,
-    updated: db.updated || base.updated,
-  }
-  liked.value = likedNow
 })
 
 const related = computed(() =>
@@ -115,9 +122,6 @@ async function onLike() {
     likeBusy.value = false
   }
 }
-const favorite = ref(false)
-const following = ref(false)
-const cheered = ref(false)
 const episodeOpen = ref(false)
 const bookOpen = ref(false)
 const book = ref<Sourcebook | null>(null)
@@ -134,12 +138,6 @@ async function copyLink() {
   }
 }
 
-function cheer() {
-  if (cheered.value) return
-  cheered.value = true
-  show('Your note was sent to the creator!', 'success')
-}
-
 function openBook(b: Sourcebook) {
   book.value = b
   bookOpen.value = true
@@ -154,6 +152,15 @@ function onScroll(e: Event) {
 
 <template>
   <div class="relative flex h-full flex-col bg-ink">
+    <div v-if="storyLoading" class="grid flex-1 place-items-center px-6 text-center text-sm text-muted">Memuat cerita…</div>
+    <div v-else-if="storyNotFound" class="grid flex-1 place-items-center px-6 text-center">
+      <div>
+        <p class="text-base font-bold">Cerita tidak ditemukan</p>
+        <p class="mt-1 text-sm text-muted">Plot dengan id ini belum dibuat atau sudah dihapus.</p>
+        <NuxtLink to="/plots/new" class="mt-4 inline-block rounded-full bg-brand px-4 py-2 text-sm font-bold">Buat plot</NuxtLink>
+      </div>
+    </div>
+    <template v-else>
     <!-- header -->
     <header
       class="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-2 py-2.5 transition-colors"
@@ -172,7 +179,6 @@ function onScroll(e: Event) {
             { label: 'Copy link', icon: Link2, onSelect: copyLink },
             { label: 'Share', icon: Share2, onSelect: copyLink },
             { label: 'Open chat', icon: MessageCircle, onSelect: () => router.push(`/chat/${story.id}`) },
-            { label: 'Report story', icon: Flag, danger: true, onSelect: () => show('Report sent. Thank you!', 'success') },
           ]"
         />
       </div>
@@ -221,28 +227,13 @@ function onScroll(e: Event) {
             <p class="truncate text-sm font-bold">{{ story.creator.name }}</p>
             <p class="truncate text-xs text-muted">{{ story.creator.handle }}</p>
           </div>
-          <button
-            class="rounded-full px-4 py-1.5 text-sm font-bold"
-            :class="following ? 'bg-card text-muted' : 'bg-brand'"
-            @click="following = !following"
-          >{{ following ? 'Following' : 'Follow' }}</button>
         </div>
         <p v-if="story.disclaimer" class="mt-4 rounded-xl border border-line/60 bg-card/70 px-3 py-2 text-[11px] leading-relaxed text-muted">
           {{ story.disclaimer }}
         </p>
       </section>
 
-      <!-- banner -->
-      <button
-        class="mx-4 mt-5 flex w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-brand/60 bg-card px-4 py-3 text-left text-sm"
-        :class="cheered ? 'opacity-60' : ''"
-        @click="cheer"
-      >
-        <PartyPopper v-if="cheered" :size="16" class="text-brand-soft" />
-        <ThumbsUp v-else :size="16" />
-        <span class="flex-1 font-semibold">{{ cheered ? 'Note sent — thank you!' : 'Cheer on a Creator by' }} <span v-if="!cheered" class="text-brand-soft">sending a note</span>!</span>
-        <ChevronRight :size="16" class="text-muted" />
-      </button>
+
 
       <!-- about -->
       <section class="mt-6 px-4">
@@ -365,9 +356,6 @@ function onScroll(e: Event) {
 
     <!-- bottom bar -->
     <footer class="flex items-center gap-4 border-t border-line bg-ink px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <button class="flex flex-col items-center gap-0.5 text-[10px] text-[#ccc]" @click="favorite = !favorite">
-        <Bookmark :size="22" :fill="favorite ? 'currentColor' : 'none'" /> Favorite
-      </button>
       <NuxtLink :to="`/chat/${story.id}`" class="grid h-12 flex-1 place-items-center rounded-xl bg-brand text-base font-bold active:scale-[.99]">
         Enter
       </NuxtLink>
@@ -384,5 +372,6 @@ function onScroll(e: Event) {
         <p v-if="!(book.entries || []).length" class="py-4 text-center text-xs text-muted">No keywords yet.</p>
       </div>
     </AppSheet>
+    </template>
   </div>
 </template>

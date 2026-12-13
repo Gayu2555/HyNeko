@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildArchitectPrompt, parseArchitectOutput, repairTruncatedJson } from '../packages/st-core/src/story-architect.js'
+import { buildArchitectPrompt, parseArchitectOutput, repairTruncatedJson } from '../packages/st-core/src/index.js'
 
 test('suggest parses a suggestion payload', () => {
   const text = JSON.stringify({
@@ -52,7 +52,9 @@ test('rewrite prompt asks for plain language and preserves facts', () => {
     stage: 'description',
     input: JSON.stringify({ about: 'The sea was a mouth that swallowed the sun.' }),
   })
-  const system = built.messages.find((m) => m.role === 'system').content
+  // Periksa gabungan semua pesan system: buildChatPrompt menyisipkan
+  // LANGUAGE_RULE sebagai pesan system pertama, jadi .find() saja rapuh.
+  const system = built.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n')
   assert.match(system, /plain, concrete, modern language/i)
   assert.match(system, /Do not add new plot events/i)
 })

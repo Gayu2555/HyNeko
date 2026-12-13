@@ -28,25 +28,45 @@ function getSecret() {
     return generated;
 }
 
-function deriveKey() {
-    return crypto.createHash('sha256').update(getSecret()).digest();
+/**
+ * Daftar secret untuk dekripsi, terbaru dulu.
+ * YUME_PREVIOUS_SECRET (koma-terpisah bila banyak) mendukung rotasi aman:
+ * key lama tetap terbaca, key baru ditulis dengan secret saat ini.
+ */
+function getPreviousSecrets() {
+    const raw = String(process.env.YUME_PREVIOUS_SECRET || '');
+    return raw.split(',').map((value) => value.trim()).filter(Boolean);
+}
+
+function deriveKeyLegacy(secret) {
+    return crypto.createHash('sha256').update(secret).digest();
+}
+
+function deriveKeyScrypt(secret, salt) {
+    // scrypt per-record: salt acak 16 byte disimpan di dokumen,
+    // sehingga satu secret tidak langsung menjadi kunci AES tanpa KDF mahal.
+    return crypto.scryptSync(secret, salt, 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
 }
 
 function encryptSecret(plain) {
     const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(), iv);
+    const salt = crypto.randomBytes(16);
+    const key = deriveKeyScrypt(getSecret(), salt);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const ciphertext = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
     return {
         ciphertext: ciphertext.toString('base64'),
         iv: iv.toString('base64'),
         tag: cipher.getAuthTag().toString('base64'),
+        salt: salt.toString('base64'),
+        kdf: 'scrypt',
     };
 }
 
-function decryptSecret(payload) {
+function decryptWithKey(key, payload) {
     const decipher = crypto.createDecipheriv(
         'aes-256-gcm',
-        deriveKey(),
+        key,
         Buffer.from(payload.iv, 'base64'),
     );
     decipher.setAuthTag(Buffer.from(payload.tag, 'base64'));
@@ -55,6 +75,26 @@ function decryptSecret(payload) {
         decipher.final(),
     ]);
     return plain.toString('utf8');
+}
+
+function decryptSecret(payload) {
+    const errors = [];
+    const candidates = [];
+    if (payload.kdf === 'scrypt' && payload.salt) {
+        const salt = Buffer.from(payload.salt, 'base64');
+        for (const secret of [getSecret(), ...getPreviousSecrets()]) {
+            candidates.push(() => decryptWithKey(deriveKeyScrypt(secret, salt), payload));
+        }
+    } else {
+        // Format lama (sebelum scrypt): SHA-256 atas secret.
+        for (const secret of [getSecret(), ...getPreviousSecrets()]) {
+            candidates.push(() => decryptWithKey(deriveKeyLegacy(secret), payload));
+        }
+    }
+    for (const attempt of candidates) {
+        try { return attempt(); } catch (error) { errors.push(error); }
+    }
+    throw errors[errors.length - 1] || new Error('dekripsi gagal');
 }
 
 function hintFor(key) {

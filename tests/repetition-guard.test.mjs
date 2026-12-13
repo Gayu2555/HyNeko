@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildRepetitionHint, dedupeHistory, firstSentence, hasRepeatedOpening, isNearDuplicate, pickOpeningDirective, similarity } from '../packages/st-core/src/repetition-guard.js'
+import { buildRepetitionHint, dedupeHistory, firstSentence, hasRepeatedOpening, isNearDuplicate, pickOpeningDirective, similarity } from '../packages/st-core/src/index.js'
 
 const repeated = [
   'Dian menurunkan tas dari bahu dan meletakkannya di lantai lorong, agak jauh dari kaki. Ia tidak langsung menjawab.',

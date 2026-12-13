@@ -18,7 +18,7 @@
 ## 2. Arsitektur Terkini (PENTING)
 
 - **Satu proses / satu port.** UI (Nuxt SPA) dan API (Nitro) berjalan bersama di `http://127.0.0.1:3000` (dev) atau `node .output/server/index.mjs` (produksi).
-- **Tidak ada sidecar :8000 dalam alur normal.** `packages/st-core/src/server-sidecar.js` hanya legacy/tidak dipakai `npm run dev`; script `backend` sudah dihapus.
+- **Tidak ada sidecar :8000.** `packages/st-core/src/server-sidecar.js` **dihapus total** (507 baris legacy + export `startBackend`); satu-satunya backend = Nitro (`server/api/[...path].ts` sebagai router tabel ke `server/api/handlers/*`). Desktop Tauri menjalankan server yang sama sebagai sidecar Node (lihat `src-tauri/README.md`).
 - **Story = Plot.** Entitas kanonik adalah dokumen `plot`. `/story/:id` hanya tampilan publik plot; `/story/new` redirect ke `/plots/new`. Dokumen `story` lama masih dibaca sebagai fallback migrasi.
 - **Context manager** sudah diport dari SillyTavern (token budget + trimming + WI budget). **Ringkasan LLM** untuk history lama aktif: `POST /api/chat/summarize`, blok prompt `memory`, meta `chat_meta.summary/summaryUpto`, trigger otomatis setelah >12 pesan di luar window 24. **Breakdown token** per komponen tersedia di `context.breakdown` dan UI chat. Vector/RAG memory belum.
 - **World-driven engine** (`scene-director.js`): world state, timeline, factions, quests, NPC registry + memory, presence emergent. State disimpan di doc `world_state`/`npcs`. NPC **tidak dipilih user**. Jika `plot.castNetwork`/`storyBible` ada, NPC & faksi di-seed dari cast (bukan nama acak), scene plan present/absent/active dihormati, dan dossier memuat knowledge boundary. **Alliances/rivalries faksi** di-resolve dari cast dan memengaruhi reaksi/tensi/timeline; tampil di `worldText` dan snapshot.
@@ -32,10 +32,49 @@
 - **NSFW Ready:** blok prompt `nsfw` (paling atas) diaktifkan lewat toggle `opts.nsfw`; `generateStream` memaksa blok itu enabled + posisi pertama.
 - **Save Model Settings** menyimpan lalu menguji provider via `/api/provider/test` (tiny completion) dan menampilkan **terhubung / gagal**.
 - **Optimistic locking**: `/api/doc/save` menerima `expected_updated_at`; `getDocWithMeta` mengembalikan `{data, updatedAt}`. Editor plot memakai versi dan menerima 409 bila dokumen berubah di tempat lain.
-- **Auth/tenant isolation opsional**: jika `YUME_API_TOKEN` atau `YUME_TOKEN_USERS` diisi, semua `/api/*` wajib `X-Yume-Token`/Bearer. Token dapat dipetakan ke user (`YUME_TOKEN_USERS`), fallback `YUME_DEFAULT_USER`. Dev host default `127.0.0.1` (isi `YUME_HOST=0.0.0.0` untuk LAN). Object storage belum di-namespace per user.
+- **Auth nyata multi-user**: login email+password (sesi cookie HttpOnly, token hanya hash SHA-256 di DB) + token statis `YUME_API_TOKEN`/`YUME_TOKEN_USERS` → user. `YUME_REQUIRE_AUTH=1` mewajibkan login untuk semua endpoint data (401 tanpa sesi valid, tanpa fallback `default`); `/api/auth/me` melaporkan `authRequired` untuk route guard klien (`middleware/auth.ts`, halaman `meta.auth`). Tanpa konfigurasi apa pun = mode dev lokal user `default`. Klien tidak pernah lagi mengirim `user:'default'` — server menentukan user dari sesi/token. Object storage **sudah** di-namespace per user (`users/{handle}/…` via `scopedObjectKey`, fallback key mentah hanya untuk `default`).
 - **Auto Create Plot** (`/story/auto`, dari CreateSheet → *Create Story with AI*): wizard multi-stage 8 langkah (Description → Core → Beginning → Backstory → Characters → Plot Setup → Consistency Review → Story Bible). Tiap stage AI memberi 3–4 saran (title/description/why/implications/payload) + input bebas; user bisa accept, modify, combine, regenerate, ignore, skip, atau kembali. **Characters** punya tab Characters/Relationships/Factions/Scenes; karakter kini ringkas (name/role/status + satu description lebar), relasi directional, faksi, scene participation, dan tombol “Ensemble”. Konteks stage yang disetujui dikirim ke `/api/story/architect`; draft auto-save ke localStorage (`yume_story_architect_v1`). Review hanya memberi rekomendasi (tidak menimpa), Story Bible bisa diedit lalu disimpan sebagai doc `plot` (termasuk `storyBible` + `castNetwork`). Engine: `story-architect.js`/`story-cast.js`/`story-stages.js` via `buildChatPrompt` (prompt/context budget). Endpoint lama `/api/story/auto` tetap ada untuk kompatibilitas. **Action `rewrite`** menulis ulang field plot lama ke gaya lugas (tombol di editor plot). Request memakai AbortController + sequence guard (request terbaru menang).
-- **BYOK:** API key disimpan **terenkripsi di database** (AES-256-GCM; `YUME_SECRET` atau file `.yume-secret`). Proxy Nitro memakai key tersimpan; frontend tidak perlu mengirim key tiap request. Preset OpenAI/Anthropic/OpenRouter/DeepSeek/LM Studio tersedia.
+- **BYOK:** API key disimpan terenkripsi di DB (AES-256-GCM + **scrypt per-record**; salt acak per dokumen). Rotasi secret aman: `YUME_PREVIOUS_SECRET` (koma-terpisah) membuat key lama tetap terbaca; format legacy SHA-256 juga masih terbaca. Proxy Nitro memakai key tersimpan; frontend tidak perlu mengirim key tiap request. Preset terpusat di `ModelSettingsPanel` dengan provider yang benar (OpenRouter→`openrouter`, DeepSeek→`deepseek`, LM Studio→`router`).
 - Frontend default **same-origin**; `yume_api_base` kosong. Nilai lama `:8000/:8001` otomatis diabaikan.
+- **Keamanan deployment**: rate-limit login/register (env `YUME_LOGIN_RATE_LIMIT`/`YUME_REGISTER_RATE_LIMIT`, `Retry-After`), token API timing-safe, SSRF guard `safeUrl` (blokir host privat/loopback/metadata kecuali allowlist `YUME_ALLOW_PRIVATE_UPSTREAM`; resolusi DNS kini juga divalidasi — lihat `ssrf.js`), error upstream generik ke klien (detail hanya di log server).
+- **Prompt engine**: breakdown dihitung ulang dari pesan final yang terkirim; `LANGUAGE_RULE` hadir di kedua jalur (manager & tanpa-manager); summary tidak lagi dobel; expand makro sekali (placeholder via fungsi replacer — nilai `# Knowledge Base — Yume SillyTavern (rewrite)
+
+> Analisa & status terkini. Terakhir diperbarui: 2026-12-04 (ringkasan LLM, breakdown token, glosarium, render chat, optimistic locking, auth opsional, test).
+> Diverifikasi ulang terhadap repo: Nuxt 3.21.11 · Vite 7.3.8 (Nuxt) · nitropack 2.14.0 · Vue 3.5.46.
+> Tujuan: tidak perlu scan ulang repo saat melanjutkan pekerjaan.
+
+## 1. Identitas & Path
+
+| Item | Nilai |
+| --- | --- |
+| Project | `D:\SillyTavern\sillytavern-rewrite\yume-sillytavern` |
+| Workspace | `D:\SillyTavern` |
+| Upstream SillyTavern | `D:\SillyTavern\SillyTavern` (punya `.git`) |
+| Repo ini | **bukan git repo** (tidak ada `.git` di project/yume-sillytavern) |
+| Prototipe UI | `D:\SillyTavern\zeta-ui`, `D:\SillyTavern\zeta-ui new\zeta-ui` |
+| Identitas | package `yume-sillytavern`, Tauri id `yume.gayuyunma.my.id` |
+
+## 2. Arsitektur Terkini (PENTING)
+
+- **Satu proses / satu port.** UI (Nuxt SPA) dan API (Nitro) berjalan bersama di `http://127.0.0.1:3000` (dev) atau `node .output/server/index.mjs` (produksi).
+- **Tidak ada sidecar :8000.** `packages/st-core/src/server-sidecar.js` **dihapus total** (507 baris legacy + export `startBackend`); satu-satunya backend = Nitro (`server/api/[...path].ts` sebagai router tabel ke `server/api/handlers/*`). Desktop Tauri menjalankan server yang sama sebagai sidecar Node (lihat `src-tauri/README.md`).
+- **Story = Plot.** Entitas kanonik adalah dokumen `plot`. `/story/:id` hanya tampilan publik plot; `/story/new` redirect ke `/plots/new`. Dokumen `story` lama masih dibaca sebagai fallback migrasi.
+- **Context manager** sudah diport dari SillyTavern (token budget + trimming + WI budget). **Ringkasan LLM** untuk history lama aktif: `POST /api/chat/summarize`, blok prompt `memory`, meta `chat_meta.summary/summaryUpto`, trigger otomatis setelah >12 pesan di luar window 24. **Breakdown token** per komponen tersedia di `context.breakdown` dan UI chat. Vector/RAG memory belum.
+- **World-driven engine** (`scene-director.js`): world state, timeline, factions, quests, NPC registry + memory, presence emergent. State disimpan di doc `world_state`/`npcs`. NPC **tidak dipilih user**. Jika `plot.castNetwork`/`storyBible` ada, NPC & faksi di-seed dari cast (bukan nama acak), scene plan present/absent/active dihormati, dan dossier memuat knowledge boundary. **Alliances/rivalries faksi** di-resolve dari cast dan memengaruhi reaksi/tensi/timeline; tampil di `worldText` dan snapshot.
+- **World pulse (LLM)**: `/api/world/pulse` memanggil LLM narrator (BYOK) + fallback deterministik. Model mengembalikan narasi + blok `<state>`; server mem-parse dan menerapkan update relasi/faksi/quest/timeline.
+- **Auto state update**: setelah tiap balasan chat, `/api/world/update` mengekstrak JSON perubahan state via LLM (`autoUpdateWorld`, default aktif).
+- **Model Settings global**: `/me/settings` (dari My Page) untuk provider/model/URL/context/temperature/director/instruct/API key + advanced sampling. Pengaturan chat tetap ada dan memakai state singleton yang sama.
+- **Sampling provider-aware**: `top_p`, `frequency_penalty`, `presence_penalty`, `stop`, plus `repeat_penalty` (llama.cpp) / `repetition_penalty` (vLLM). Mode `auto|openai|llama|vllm|off`; auto memakai OpenAI-style hanya untuk provider cloud yang dikenal. `stop` maks 4. Auto Create Plot JSON memaksa frequency/presence 0. Jika upstream 400/422 menyebut field sampling tidak dikenal, request diulang sekali tanpa sampling.
+- **Persona user**: Edit Profile memakai satu textarea “Persona / Introduction” (bebas tulis siapa user, sifat, latar, tujuan, cara bicara, pengetahuan). Disimpan sebagai `persona.description` (fallback `intro`); `composePersona()` merangkainya (clamp ~1200 char) → `opts.userName` + `opts.personaDescription`. Persona masuk blok prompt `persona`, `world.player.persona` (skor presence), dan `context.userPersona` di Auto Create Plot.
+- **Upload foto maksimal 15 MB** (body limit 25 MB).
+- **Router models:** provider `openrouter`, `router`, `openai-compatible`, `anthropic-compatible`. Tombol “Muat model router” memanggil `GET {base}/models` lewat `/api/models/list`, lalu model dipilih via datalist (bukan cuma model provider utama).
+- **NSFW Ready:** blok prompt `nsfw` (paling atas) diaktifkan lewat toggle `opts.nsfw`; `generateStream` memaksa blok itu enabled + posisi pertama.
+- **Save Model Settings** menyimpan lalu menguji provider via `/api/provider/test` (tiny completion) dan menampilkan **terhubung / gagal**.
+- **Optimistic locking**: `/api/doc/save` menerima `expected_updated_at`; `getDocWithMeta` mengembalikan `{data, updatedAt}`. Editor plot memakai versi dan menerima 409 bila dokumen berubah di tempat lain.
+- **Auth nyata multi-user**: login email+password (sesi cookie HttpOnly, token hanya hash SHA-256 di DB) + token statis `YUME_API_TOKEN`/`YUME_TOKEN_USERS` → user. `YUME_REQUIRE_AUTH=1` mewajibkan login untuk semua endpoint data (401 tanpa sesi valid, tanpa fallback `default`); `/api/auth/me` melaporkan `authRequired` untuk route guard klien (`middleware/auth.ts`, halaman `meta.auth`). Tanpa konfigurasi apa pun = mode dev lokal user `default`. Klien tidak pernah lagi mengirim `user:'default'` — server menentukan user dari sesi/token. Object storage **sudah** di-namespace per user (`users/{handle}/…` via `scopedObjectKey`, fallback key mentah hanya untuk `default`).
+- **Auto Create Plot** (`/story/auto`, dari CreateSheet → *Create Story with AI*): wizard multi-stage 8 langkah (Description → Core → Beginning → Backstory → Characters → Plot Setup → Consistency Review → Story Bible). Tiap stage AI memberi 3–4 saran (title/description/why/implications/payload) + input bebas; user bisa accept, modify, combine, regenerate, ignore, skip, atau kembali. **Characters** punya tab Characters/Relationships/Factions/Scenes; karakter kini ringkas (name/role/status + satu description lebar), relasi directional, faksi, scene participation, dan tombol “Ensemble”. Konteks stage yang disetujui dikirim ke `/api/story/architect`; draft auto-save ke localStorage (`yume_story_architect_v1`). Review hanya memberi rekomendasi (tidak menimpa), Story Bible bisa diedit lalu disimpan sebagai doc `plot` (termasuk `storyBible` + `castNetwork`). Engine: `story-architect.js`/`story-cast.js`/`story-stages.js` via `buildChatPrompt` (prompt/context budget). Endpoint lama `/api/story/auto` tetap ada untuk kompatibilitas. **Action `rewrite`** menulis ulang field plot lama ke gaya lugas (tombol di editor plot). Request memakai AbortController + sequence guard (request terbaru menang).
+- **BYOK:** API key disimpan terenkripsi di DB (AES-256-GCM + **scrypt per-record**; salt acak per dokumen). Rotasi secret aman: `YUME_PREVIOUS_SECRET` (koma-terpisah) membuat key lama tetap terbaca; format legacy SHA-256 juga masih terbaca. Proxy Nitro memakai key tersimpan; frontend tidak perlu mengirim key tiap request. Preset terpusat di `ModelSettingsPanel` dengan provider yang benar (OpenRouter→`openrouter`, DeepSeek→`deepseek`, LM Studio→`router`).
+ aman); reasoning stripper kanonik tunggal di st-core.
 
 ## 3. Tech Stack (terpasang)
 
@@ -88,7 +127,7 @@ yume-sillytavern/
 │  ├─ usePlotStory.ts          # plot ↔ story mapping, parse episode/tags, sourcebook resolve
 │  ├─ useStoryDetail.ts        # tipe StoryDetail/Sourcebook, mock detail
 │  ├─ useDraft.ts              # PlotDraft + feedPosts statis
-│  ├─ useMockData.ts           # Story/ChatMessage/seed data (mock)
+│  ├─ useStoryArchitect.ts     # wizard AI (state di utils/story-architect-state.ts)
 │  ├─ useApp.ts                # create-sheet, recent-searches, profile backend
 │  ├─ useConfirm.ts            # dialog konfirmasi global (Promise<boolean>)
 │  └─ useToast.ts
@@ -121,9 +160,9 @@ yume-sillytavern/
 
 ## 5. Frontend — Route & State
 
-- Route: `/`, `/plots`, `/plots/new`, `/story/:id`, `/story/new` (redirect), `/story/auto`, `/chat/:id`, `/sourcebooks`, `/sourcebooks/new`, `/feed`, `/feed/new`, `/me`, `/me/edit`, `/me/settings`, `/search`, `/chats`.
+- Route: `/`, `/plots`, `/plots/new`, `/story/:id`, `/story/new` (redirect), `/story/auto`, `/chat/:id`, `/sourcebooks`, `/sourcebooks/new`, `/feed`, `/feed/new`, `/me`, `/me/edit`, `/me/settings`, `/search`, `/chats`, `/login`, `/register`. Halaman sensitif (`meta.auth`) dijaga `middleware/auth.ts` (hanya memblokir bila `authRequired`).
 - Layout: `default.vue` (mobile, bottom nav), `wide.vue` (editor plot).
-- **Tidak ada Pinia.** State global memakai `useState` + singleton module-level di `useApi.ts`.
+- **Tidak ada Pinia.** State global memakai `useState` + singleton module-level. API dipecah: `composables/useApi.ts` adalah facade tipis (82 baris) di atas `composables/api/{shared,client,settings,docs,objects,stream}.ts`; modul internal (`types`, `story-architect-state`) tinggal di `utils/` agar tidak terdaftar sebagai auto-import.
 - `useApi()` singleton: `base`, `apiToken`, `opts`, `blocks`, `loading`, `contextUsage` dibagikan lintas komponen. Settings di-persist ke localStorage saat generate. Fungsi baru: `summarizeChat`, `saveChatMeta/loadChatMeta`, `loadDocWithMeta`, `saveDoc(...expectedUpdatedAt)`.
 - PromptOptions: `charName`, `charDescription`, `scenario`, `userName`, `personaDescription`, `glossary`, `worldInfoJson`, `instructPreset`, `reasoningName`, `model`, `contextSize` (8192), `maxTokens` (512), `temperature` (0.8 default), `topP` (0.95), `frequencyPenalty` (0.2), `presencePenalty` (0), `repeatPenalty` (1.08), `stop`, `penaltyMode` (auto), `customUrl`, `provider`, `apiKey` (hanya memori), `systemPrompt`. Blok prompt default berasal dari `packages/st-core/src/prompt-blocks.js` (termasuk `glossary` dan `memory`); blok lama dimigrasi otomatis.
 - Chat: `toHistory()` memasukkan **narration & character** (bukan hanya user/assistant). `applyDocContext()` mengisi karakter/scenario/sourcebook/episode dari dokumen plot dan memuat avatar karakter.
@@ -146,7 +185,14 @@ yume-sillytavern/
 | POST | `/api/doc/load` | `{type, id, with_meta?}` → data / `{}` atau `{data, updatedAt}` |
 | POST | `/api/doc/delete` | `{type, id}` |
 | POST | `/api/doc/list` | `{type}` → `string[]` |
-| POST | `/api/doc/list-chats` | `{user}` → `[{id,title}]`, urut `updated_at` terbaru |
+| POST | `/api/doc/list-chats` | `{}` → `[{id,title}]`, urut `updated_at` terbaru (user dari sesi/token server) |
+| POST | `/api/doc/list-data` | `{type}` → `[{id,data,updatedAt,liked}]` satu query (anti N+1) |
+| POST | `/api/doc/cleanup-chats` | `{}` → `{deleted}` (chat tanpa plot) |
+| POST | `/api/doc/like` | `{type,id}` → `{liked,likes}` (like di dokumen terpisah) |
+| POST | `/api/auth/register` | `{email,username,password,birthDate}` → `{user,inheritedDefault}` + cookie sesi |
+| POST | `/api/auth/login` | `{email,password}` → `{user}` + cookie sesi (rate-limited) |
+| POST | `/api/auth/logout` | `{}` → `{ok}` |
+| POST | `/api/auth/me` | `{}` → `{user,loggedIn,authRequired}` |
 | POST | `/api/object/put` | `{key, data(base64), contentType}` — validasi gambar |
 | POST | `/api/object/get` | `{key}` → `{data(base64)}` |
 | POST | `/api/object/delete` | `{key}` |
@@ -162,7 +208,7 @@ yume-sillytavern/
 | POST | `/api/keys/list` | → `[{provider, hint, label, updatedAt}]` (tanpa plaintext) |
 | POST | `/api/keys/delete` | `{provider}` |
 
-- `server/plugins/init.ts` menjalankan `initDb()` + `initObjectStore()` sebelum server melayani.
+- Handler dipecah per domain di `server/api/handlers/{auth,prompt,story,world,provider,docs}.ts`; `[...path].ts` kini router tabel ±130 baris. `server/plugins/init.ts` menjalankan `initDb()` + `initObjectStore()` sebelum server melayani.
 - DB siap → `db:true`; jika tidak, endpoint doc balas **503** (bukan sukses palsu).
 - Auth/CORS sidecar lama tidak berlaku di Nitro (same-origin). Dev server default bind `127.0.0.1`; isi `YUME_HOST=0.0.0.0` untuk LAN. Bila `YUME_API_TOKEN`/`YUME_TOKEN_USERS` diisi, semua `/api/*` wajib token (`X-Yume-Token`/Bearer) dan user ditentukan dari mapping token.
 - Header `X-Yume-Context` berisi usage context manager termasuk `breakdown` token per komponen (system, director, glossary, memory, history, dll).
@@ -306,11 +352,11 @@ Catatan operasional:
 - Proxy BYOK: Nitro memakai `api_key` eksplisit jika ada, atau key tersimpan (`use_saved_key`) untuk provider tersebut. Default base URL: OpenAI, Anthropic, Gemini, Cohere, Mistral, xAI, DeepSeek, OpenRouter.
 - Upload divalidasi (`server/utils/security.ts`): key aman, tipe gambar whitelist, magic bytes, max 15 MB, body max 25 MB.
 - Macro `{{env:...}}` nonaktif default; hanya aktif dengan `YUME_ALLOW_ENV_MACROS=1` + allowlist.
-- Legacy sidecar (`server-sidecar.js`) punya CORS allowlist/token/loopback, tapi tidak dipakai alur normal.
+- Sidecar legacy sudah dihapus total; satu-satunya backend adalah Nitro (+ desktop sidecar Node dari Tauri).
 - Nitro response: `Cache-Control: no-store` (JSON), `X-Content-Type-Options: nosniff` (security headers dasar).
-- **Auth opsional**: `YUME_API_TOKEN`/`YUME_TOKEN_USERS` mengaktifkan validasi token di semua `/api/*`; user diambil dari mapping token (`YUME_TOKEN_USERS`) atau `YUME_DEFAULT_USER`. Tanpa env ini, API tetap tanpa auth (cocok untuk lokal).
+- **Auth multi-user**: sesi login (cookie HttpOnly) dan/atau token statis `YUME_API_TOKEN`/`YUME_TOKEN_USERS`; `YUME_REQUIRE_AUTH=1` mewajibkan login (401 tanpa sesi valid). Tanpa konfigurasi apa pun = dev lokal user `default`. Rate-limit login/register aktif.
 - **Optimistic locking**: dokumen bisa disimpan dengan `expected_updated_at`; konflik → 409, mencegah last-write-wins.
-- Object storage masih memakai key global (`avatars/...`), belum di-namespace per user.
+- Object storage sudah di-namespace per user (`users/{handle}/…` via `scopedObjectKey`); key global lama hanya untuk user `default` (kompatibilitas data lama).
 
 ## 12. Status & Sisa Pekerjaan
 
@@ -338,15 +384,15 @@ Sudah selesai:
 - Optimistic locking dokumen + `getDocWithMeta`.
 - Auth/tenant isolation opsional (`YUME_API_TOKEN`/`YUME_TOKEN_USERS`).
 - Race guard Auto Create Plot (AbortController + sequence).
-- Unit test (30) + E2E Auto Create Plot/summarize/generate + skrip A/B 10 giliran.
+- Unit test: `npm test` selalu selesai (179 pass + 2 skipped; `--test-timeout=120000`) + `npm run test:db` untuk suite integrasi Postgres (`tests/db.integration.test.mjs`, skip aman tanpa DB) + E2E Auto Create Plot/summarize/generate + skrip A/B 10 giliran.
 
 Belum:
 - Vector/RAG memory dan itemized-prompt UI.
 - A/B 10 giliran nyata belum dijalankan (butuh provider/LM Studio); skrip tersedia.
-- Tauri produksi menjalankan Nitro sebagai sidecar (sekarang `frontendDist` statis).
+- Tauri produksi menjalankan Nitro sebagai sidecar — **sudah diimplementasikan** (`src-tauri/src/lib.rs` spawn Node + `.output/server/index.mjs` di port dinamis). Build installer penuh masih butuh linker OS (`link.exe`/`dlltool`) yang belum terpasang — langkah di `src-tauri/README.md`.
 - Lint/typecheck formal: `nuxt typecheck` masih gagal karena `@types/node` tidak terpasang (bukan dari kode fitur).
-- Object storage belum di-namespace per user.
-- Beberapa mock masih dipakai untuk demo feed/story detail (`useMockData`).
+- Object storage **sudah** di-namespace per user (`users/{handle}/…`).
+- (sudah selesai) Mock demo dihapus total: `useMockData.ts` dibuang, tipe domain pindah ke `utils/types.ts`; feed hanya menampilkan postingan DB; statistik peserta karangan dan wallet Pieces fiktif dihapus.
 
 ## 13. Referensi Engine SillyTavern (untuk port lanjutan)
 

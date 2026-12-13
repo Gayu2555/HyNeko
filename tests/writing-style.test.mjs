@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildWritingStyleRules, resolveWritingStyle, WRITING_STYLES } from '../packages/st-core/src/writing-style.js'
+import { buildWritingStyleRules, resolveWritingStyle, WRITING_STYLES } from '../packages/st-core/src/index.js'
 
 test('every writing style resolves to a non-empty rule', () => {
   for (const style of WRITING_STYLES) {

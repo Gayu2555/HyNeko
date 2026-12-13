@@ -4,7 +4,7 @@ import {
   buildUpstreamRequest,
   createStreamNormalizer,
   isSamplingFieldError,
-} from '../packages/st-core/src/providers.js'
+} from '../packages/st-core/src/index.js'
 
 const converted = { messages: [{ role: 'user', content: 'hello' }] }
 

@@ -49,6 +49,8 @@ export const INSTRUCT_PRESETS = {
         assistantPrefix: '<|start_header_id|>assistant<|end_header_id|>\n\n', assistantSuffix: '<|eot_id|>',
         lastAssistantPrefix: '<|start_header_id|>assistant<|end_header_id|>\n\n',
         stopSequence: '<|eot_id|>',
+        // System punya header sendiri → jangan fallback ke USER.
+        systemFallbackToUser: false,
     },
 
     chatml: {
@@ -57,6 +59,7 @@ export const INSTRUCT_PRESETS = {
         assistantPrefix: '<|im_start|>assistant\n', assistantSuffix: '<|im_end|>\n',
         lastAssistantPrefix: '<|im_start|>assistant\n',
         stopSequence: '<|im_end|>',
+        systemFallbackToUser: false,
     },
 
     zephyr: {

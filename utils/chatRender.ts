@@ -7,7 +7,7 @@ export {
   splitSpeakerBlocks,
   splitSpeakerLabel,
   splitSpeakerTurns,
-} from '~/packages/st-core/src/chat-render.js'
+} from '~/packages/st-core/src/index.js'
 
 export type ChatSegmentKind = 'action' | 'speech' | 'text'
 

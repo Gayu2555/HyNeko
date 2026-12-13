@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { activeStyleFlags, buildStyleRules, ENVIRONMENT_FLAGS, CHARACTER_FLAGS, isStyleFlagOn, STYLE_FLAGS } from '../packages/st-core/src/style-flags.js'
+import { activeStyleFlags, buildStyleRules, ENVIRONMENT_FLAGS, CHARACTER_FLAGS, isStyleFlagOn, STYLE_FLAGS } from '../packages/st-core/src/index.js'
 
 test('no active flags produces an empty rule so the prompt is unchanged', () => {
   assert.equal(buildStyleRules({}), '')

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MessageCircle } from 'lucide-vue-next'
-import type { Story } from '~/composables/useMockData'
+import type { Story } from '~/utils/types'
 defineProps<{ story: Story }>()
 </script>
 

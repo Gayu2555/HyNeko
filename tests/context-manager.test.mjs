@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveBudget, fitHistory, countMessages } from '../packages/st-core/src/context-manager.js'
+import { resolveBudget, fitHistory, countMessages } from '../packages/st-core/src/index.js'
 
 test('resolveBudget subtracts output reserve', () => {
   assert.deepEqual(resolveBudget({ contextSize: 4096, maxTokens: 512 }), {

@@ -236,23 +236,120 @@ export function normalizeBible(input) {
  * @param {any} draftInput
  */
 export function plotFieldsFromBible(bibleInput, draftInput = {}) {
+    return buildPlotFromBible(bibleInput, { draft: draftInput })
+}
+
+/**
+ * SATU-SATUNYA pemetaan bible → plot (kanonik st-core).
+ * Dipakai server (derivePlot saat AI menyusun Bible) dan frontend
+ * (plotFieldsFromBible saat menyimpan draft + fallback tanpa AI).
+ * Mengembalikan field plot + characters dalam satu objek.
+ *
+ * Konteks diterima dalam dua bentuk agar kompatibel pemanggil lama:
+ * - { draft }          → draft adalah dokumen plot saat ini (frontend sync)
+ * - { description, core, beginning, cast|characters } → data stage terpisah (server architect)
+ *
+ * @param {any} bibleInput
+ * @param {object} [context]
+ * @returns {{title:string, description:string, setting:string, narrator:string,
+ *            openingLine:string, episode:string, about:string, tags:string,
+ *            category:string, characters:object[]}}
+ */
+export function buildPlotFromBible(bibleInput, context = {}) {
     const bible = bibleInput && typeof bibleInput === 'object' ? bibleInput : {}
-    const draft = draftInput && typeof draftInput === 'object' ? draftInput : {}
-    const derivedAbout = [str(bible.worldLore), str(bible.historicalBackground), str(bible.corePremise)]
+    const ctx = context && typeof context === 'object' ? context : {}
+    const draft = ctx.draft && typeof ctx.draft === 'object' ? ctx.draft : {}
+
+    // Sumber data stage (bentuk architect) vs draft plot (bentuk frontend).
+    const description = ctx.description && typeof ctx.description === 'object' ? ctx.description : draft
+    const core = ctx.core && typeof ctx.core === 'object' ? ctx.core : {}
+    const beginning = ctx.beginning && typeof ctx.beginning === 'object' ? ctx.beginning : {}
+    const castSource = ctx.cast && typeof ctx.cast === 'object'
+        ? (Array.isArray(ctx.cast.characters) ? ctx.cast.characters : [])
+        : []
+    const stageCharacters = castSource.length
+        ? castSource
+        : Array.isArray(ctx.characters)
+            ? ctx.characters
+            : Array.isArray(ctx.characters?.characters)
+                ? ctx.characters.characters
+                : []
+
+    const derivedAbout = [str(bible.worldLore), str(bible.historicalBackground), str(bible.corePremise || core.premise)]
         .filter(Boolean)
         .join('\n\n')
-    const tags = Array.isArray(draft.tags) ? draft.tags.join(', ') : str(draft.tags)
+    const tagsSource = Array.isArray(draft.tags)
+        ? draft.tags.join(', ')
+        : str(draft.tags) || [str(description.genre), str(description.subgenre), str(description.atmosphere)].filter(Boolean).join(', ')
+
+    const title = (
+        str(draft.title)
+        || str(bible.storyOverview).split(/[.!?]\s/)[0]
+        || str(description.concept)
+        || 'Untitled Story'
+    ).trim().slice(0, 80)
+
+    // Characters: konteks stage menang; bila kosong pakai cast dari bible;
+    // bila tetap kosong pakai characters dari draft.
+    const bibleCharacters = Array.isArray(bible.characters) ? bible.characters : []
+    const draftCharacters = Array.isArray(draft.characters) ? draft.characters : []
+    const characterSource = stageCharacters.length ? stageCharacters : (bibleCharacters.length ? bibleCharacters : draftCharacters)
+    const characters = characterSource.map((c) => ({
+        id: str(c.id),
+        name: str(c.name),
+        role: str(c.role),
+        status: str(c.status || c.currentStatus || 'active'),
+        description: str(c.description || c.personality).slice(0, 1200),
+        ...(c.avatar ? { avatar: str(c.avatar) } : {}),
+        ...(c.images !== undefined ? { images: Number(c.images) || 0 } : {}),
+    })).filter((c) => c.name)
+
     return {
-        title: (str(draft.title) || str(bible.storyOverview).split(/[.!?]\s/)[0] || 'Untitled Story').trim().slice(0, 80),
-        description: (str(bible.corePremise) || str(draft.description)).slice(0, 600),
-        setting: str(draft.setting).slice(0, 300),
-        narrator: str(draft.narrator).slice(0, 600),
-        openingLine: str(draft.openingLine).slice(0, 400),
-        episode: (str(bible.openingScenario) || str(draft.episode)).slice(0, 2400),
+        title,
+        description: (str(bible.corePremise) || str(core.premise) || str(description.concept) || str(draft.description)).slice(0, 600),
+        setting: str(description.setting || draft.setting).slice(0, 300),
+        narrator: str(description.narrativeStyle || draft.narrator).slice(0, 600),
+        openingLine: str(beginning.hook || draft.openingLine).slice(0, 400),
+        episode: (str(bible.openingScenario) || str(beginning.openingSituation) || str(draft.episode)).slice(0, 2400),
         about: (derivedAbout || str(draft.about)).slice(0, 2400),
-        tags: tags.slice(0, 200),
+        tags: tagsSource.slice(0, 200),
         category: ['Featured', 'Story Chat', 'Visual Novel'].includes(str(draft.category))
             ? str(draft.category)
             : 'Story Chat',
+        characters,
     }
+}
+
+/**
+ * Susun Story Bible sintetis dari data stage yang sudah disetujui user
+ * (fallback tanpa AI). Kanonik st-core — frontend tidak lagi merakit
+ * bible sendiri dari state.
+ *
+ * @param {object} stagesData - { description, core, beginning, backstory, characters, plot }
+ * @returns {any} bible ternormalisasi
+ */
+export function buildSyntheticBible(stagesData = {}) {
+    const description = stagesData.description && typeof stagesData.description === 'object' ? stagesData.description : {}
+    const core = stagesData.core && typeof stagesData.core === 'object' ? stagesData.core : {}
+    const beginning = stagesData.beginning && typeof stagesData.beginning === 'object' ? stagesData.beginning : {}
+    const backstory = stagesData.backstory && typeof stagesData.backstory === 'object' ? stagesData.backstory : { world: {}, story: {} }
+    const cast = stagesData.characters && typeof stagesData.characters === 'object' ? stagesData.characters : {}
+    const plotStage = stagesData.plot && typeof stagesData.plot === 'object' ? stagesData.plot : {}
+
+    return normalizeBible({
+        storyOverview: str(description.concept) || str(core.premise) || 'Ringkasan belum diisi.',
+        corePremise: str(core.premise) || str(description.concept),
+        worldLore: [backstory.world?.history, backstory.world?.society, backstory.world?.rules].filter(Boolean).join('\n\n'),
+        historicalBackground: [backstory.story?.precedingEvents, backstory.story?.pastConflicts, backstory.story?.secrets].filter(Boolean).join('\n\n'),
+        characters: Array.isArray(cast.characters) ? cast.characters : [],
+        relationships: Array.isArray(cast.relationships) ? cast.relationships : [],
+        factions: Array.isArray(cast.factions) ? cast.factions : [],
+        scenes: Array.isArray(cast.scenes) ? cast.scenes : [],
+        ensembleArcs: plotStage.details ? [str(plotStage.details).slice(0, 400)] : [],
+        narrativeStructure: str(plotStage.structure),
+        mainPlot: str(plotStage.mainArc),
+        secondaryPlots: [],
+        openingScenario: str(beginning.openingSituation) || str(beginning.hook),
+        roleplayInstructions: 'Jalankan cerita sesuai konteks; setiap karakter hanya tahu informasi yang pernah ia peroleh, dan karakter off-screen tetap menjalankan agenda sendiri.',
+    })
 }

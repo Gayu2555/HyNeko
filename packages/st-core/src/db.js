@@ -1,5 +1,9 @@
 // Lapisan DB untuk st-core — Postgres + Redis via env.
-// Mendukung dua skema nama env: PG*/REDIS* dan SILLYTAVERN_DATABASE_*.
+// KONVENSI ENV TUNGGAL (kanonik, lihat .env.example):
+//   Postgres : DATABASE_URL (prioritas) ATAU PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD/PGMAXCONN/PGSSL
+//   Redis    : REDIS_URL (prioritas) ATAU REDIS_HOST/REDIS_PORT/REDIS_PASSWORD/REDIS_DB
+// Nama legacy SILLYTAVERN_DATABASE_* TIDAK lagi dibaca (dihapus 10 Des 2026
+// demi satu konvensi). Migrasi: ganti key di .env, nilai tidak berubah.
 import pg from 'pg';
 import redis from 'redis';
 
@@ -14,6 +18,25 @@ CREATE TABLE IF NOT EXISTS documents (
     PRIMARY KEY (user_handle, type, id)
 );
 CREATE INDEX IF NOT EXISTS idx_documents_user_type ON documents (user_handle, type);
+
+-- Akun pengguna. Email & username unik (case-insensitive). Password di-hash scrypt.
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    birth_date    TEXT NOT NULL,
+    created_at    BIGINT NOT NULL
+);
+
+-- Sesi login. Hanya hash token yang disimpan, token mentah hanya di cookie.
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    created_at  BIGINT NOT NULL,
+    expires_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
 `;
 
 /** @type {import('pg').Pool | null} */
@@ -36,22 +59,22 @@ function env(...names) {
  */
 export async function initDb() {
     const databaseUrl = env('DATABASE_URL');
-    const pgHost = env('PGHOST', 'SILLYTAVERN_DATABASE_POSTGRES_HOST');
+    const pgHost = env('PGHOST');
     const redisUrl = env('REDIS_URL');
-    const redisHost = env('REDIS_HOST', 'SILLYTAVERN_DATABASE_REDIS_HOST');
+    const redisHost = env('REDIS_HOST');
 
     if (databaseUrl || pgHost) {
         try {
             pool = new pg.Pool({
                 connectionString: databaseUrl || undefined,
-                host: env('PGHOST', 'SILLYTAVERN_DATABASE_POSTGRES_HOST') || '127.0.0.1',
-                port: Number(env('PGPORT', 'SILLYTAVERN_DATABASE_POSTGRES_PORT') || 5432),
-                database: env('PGDATABASE', 'SILLYTAVERN_DATABASE_POSTGRES_DATABASE') || 'sillytavern',
-                user: env('PGUSER', 'SILLYTAVERN_DATABASE_POSTGRES_USER') || 'sillytavern',
-                password: env('PGPASSWORD', 'SILLYTAVERN_DATABASE_POSTGRES_PASSWORD') || '',
-                max: Number(env('PGMAXCONN', 'SILLYTAVERN_DATABASE_POSTGRES_MAXCONNECTIONS') || 10),
-                connectionTimeoutMillis: Number(env('PGCONNECT_TIMEOUT', 'SILLYTAVERN_DATABASE_POSTGRES_CONNECTTIMEOUT') || 5000),
-                ssl: String(env('PGSSL', 'SILLYTAVERN_DATABASE_POSTGRES_SSL') || '').toLowerCase() === 'true'
+                host: env('PGHOST') || '127.0.0.1',
+                port: Number(env('PGPORT') || 5432),
+                database: env('PGDATABASE') || 'sillytavern',
+                user: env('PGUSER') || 'sillytavern',
+                password: env('PGPASSWORD') || '',
+                max: Number(env('PGMAXCONN') || 10),
+                connectionTimeoutMillis: Number(env('PGCONNECT_TIMEOUT') || 5000),
+                ssl: String(env('PGSSL') || '').toLowerCase() === 'true'
                     ? { rejectUnauthorized: false }
                     : undefined,
             });
@@ -70,12 +93,12 @@ export async function initDb() {
             redisClient = redis.createClient({
                 url: redisUrl || undefined,
                 socket: {
-                    host: env('REDIS_HOST', 'SILLYTAVERN_DATABASE_REDIS_HOST') || '127.0.0.1',
-                    port: Number(env('REDIS_PORT', 'SILLYTAVERN_DATABASE_REDIS_PORT') || 6379),
+                    host: env('REDIS_HOST') || '127.0.0.1',
+                    port: Number(env('REDIS_PORT') || 6379),
                     connectTimeout: Number(env('REDIS_CONNECT_TIMEOUT') || 5000),
                 },
-                password: env('REDIS_PASSWORD', 'SILLYTAVERN_DATABASE_REDIS_PASSWORD') || undefined,
-                database: Number(env('REDIS_DB', 'SILLYTAVERN_DATABASE_REDIS_DB') || 0),
+                password: env('REDIS_PASSWORD') || undefined,
+                database: Number(env('REDIS_DB') || 0),
             });
             redisClient.on('error', (e) => console.error('[db] Redis error:', e.message));
             await redisClient.connect();

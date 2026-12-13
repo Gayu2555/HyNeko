@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Bell } from 'lucide-vue-next'
+import { Search } from 'lucide-vue-next'
 import { useLibrary } from '~/composables/useLibrary'
 import { useRecentSearches } from '~/composables/useApp'
 import { rankStories, type DiscoveryMode } from '~/composables/useDiscovery'
@@ -16,14 +16,6 @@ const categories = ['All', 'Featured', 'Story Chat', 'Visual Novel'] as const
 const category = ref('All')
 const recent = useRecentSearches()
 const clock = ref(Date.now())
-const showNotif = ref(false)
-
-const notifications = ref([
-  { id: 1, text: 'ShortFrug0053 updated the sourcebook “Directing Horror”.', to: '/sourcebooks', when: '1h' },
-  { id: 2, text: 'NightBird_48 published a new plot.', to: '/feed', when: '3h' },
-  { id: 3, text: '“The Lighthouse Keeper” reached 8 messages.', to: '/plots', when: '1d' },
-])
-
 const visibleStories = computed(() => rankStories(stories.value, {
   mode: mode.value,
   category: category.value,
@@ -37,11 +29,6 @@ const hint = computed(() => {
   if (mode.value === 'ranking') return 'Paling populer sepanjang waktu'
   return 'Dipilih dari kebaruan, aktivitas, dan minat pencarianmu'
 })
-
-function clearNotifications() {
-  notifications.value = []
-  show('Notifications cleared', 'success')
-}
 
 onMounted(async () => {
   await load()
@@ -64,30 +51,7 @@ onMounted(async () => {
         </div>
         <div class="flex items-center gap-1">
           <NuxtLink to="/search" class="icon-btn" aria-label="Search"><Search :size="20" /></NuxtLink>
-          <div class="relative">
-            <button class="icon-btn" aria-label="Notifications" :aria-expanded="showNotif" @click="showNotif = !showNotif">
-              <Bell :size="20" />
-              <span v-if="notifications.length" class="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand" />
-            </button>
-            <div v-if="showNotif" class="absolute right-0 z-40 mt-1 w-[280px] overflow-hidden rounded-xl border border-line bg-card shadow-2xl">
-              <div class="flex items-center justify-between border-b border-line px-3 py-2">
-                <span class="text-sm font-bold">Notifications</span>
-                <button class="text-[11px] text-brand-soft" @click="clearNotifications">Clear all</button>
-              </div>
-              <p v-if="!notifications.length" class="px-3 py-6 text-center text-xs text-muted">No notifications</p>
-              <NuxtLink
-                v-for="n in notifications"
-                :key="n.id"
-                :to="n.to"
-                class="flex items-start gap-2 border-b border-line/60 px-3 py-2.5 text-xs last:border-0 hover:bg-white/5"
-                @click="showNotif = false"
-              >
-                <span class="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
-                <span class="min-w-0 flex-1">{{ n.text }}</span>
-                <span class="shrink-0 text-[10px] text-muted">{{ n.when }}</span>
-              </NuxtLink>
-            </div>
-          </div>
+
         </div>
       </div>
 

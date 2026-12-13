@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ middleware: ['auth'], auth: true })
 import { MessageCircleHeart, ListFilter, Pencil, Trash2, BarChart3, ChevronDown } from 'lucide-vue-next'
 
 const router = useRouter()
@@ -209,18 +210,14 @@ onMounted(loadPlots)
             <p class="text-xs text-muted">{{ statsFor.type }} · {{ statsFor.visibility }}</p>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="grid grid-cols-2 gap-2 text-center">
           <div class="rounded-xl bg-panel py-3">
             <p class="text-lg font-bold">{{ statsFor.messages }}</p>
             <p class="text-[11px] text-muted">Messages</p>
           </div>
           <div class="rounded-xl bg-panel py-3">
-            <p class="text-lg font-bold">{{ Math.max(1, Math.ceil(statsFor.messages / 12)) }}</p>
-            <p class="text-[11px] text-muted">Participants</p>
-          </div>
-          <div class="rounded-xl bg-panel py-3">
-            <p class="text-lg font-bold">{{ statsFor.messages ? 'Active' : 'Idle' }}</p>
-            <p class="text-[11px] text-muted">Status</p>
+            <p class="text-lg font-bold">{{ statsFor.visibility }}</p>
+            <p class="text-[11px] text-muted">Visibility</p>
           </div>
         </div>
         <button class="w-full rounded-lg bg-brand py-2.5 text-sm font-bold" @click="openChat(statsFor); statsOpen = false">Open chat</button>

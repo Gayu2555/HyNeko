@@ -1,4 +1,4 @@
-import type { Story } from '~/composables/useMockData'
+import type { Story } from '~/utils/types'
 import type { Sourcebook, StoryDetail } from '~/composables/useStoryDetail'
 
 const COVERS = [

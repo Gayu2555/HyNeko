@@ -141,3 +141,35 @@ export function expandMacros(text, ctx = {}) {
         }
     });
 }
+
+/**
+ * Makro yang DIIZINKAN dari konten history (pesan user/assistant lama).
+ * Hanya substitusi identitas + dadu — TIDAK ada mutasi vars, env, file,
+ * waktu, atau random dari teks percakapan. Makro lain dibiarkan literal.
+ * Ini menutup prompt-injection lewat history (`{{setvar}}` di pesan user
+ * tidak lagi memengaruhi blok prompt sesudahnya).
+ */
+export const HISTORY_MACRO_ALLOWLIST = new Set([
+    'char', 'character', 'charname',
+    'user', 'username',
+    'roll', 'random', 'pick',
+]);
+
+/**
+ * Expand HANYA makro allowlist pada konten history.
+ * @param {string} text
+ * @param {MacroContext} ctx
+ * @returns {string}
+ */
+export function expandHistoryContent(text, ctx = {}) {
+    if (!text) return '';
+    return text.replace(/\{\{([a-zA-Z0-9_]+)(?::+([^}]*))?\}\}/g, (full, name, arg) => {
+        const key = name.toLowerCase();
+        if (!HISTORY_MACRO_ALLOWLIST.has(key)) return full;
+        try {
+            return handleMacro(key, arg || '', ctx);
+        } catch {
+            return full;
+        }
+    });
+}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ middleware: ['auth'], auth: true })
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ChevronLeft, ChevronRight, RefreshCw, Check, Plus, Trash2,
@@ -6,7 +7,7 @@ import {
   RotateCcw, Save, X, Loader2, AlertTriangle,
 } from 'lucide-vue-next'
 // @ts-ignore - pure JS metadata shared with the server engine
-import { STORY_STAGES, STAGE_FIELDS, BIBLE_FIELDS, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/story-stages.js'
+import { STORY_STAGES, STAGE_FIELDS, BIBLE_FIELDS, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/index.js'
 import type { StoryIssue, StorySuggestion } from '~/composables/useApi'
 
 const router = useRouter()

@@ -1,5 +1,10 @@
 // Prompt converters — konversi messages ke format tiap provider.
 // Tanpa dependensi. Lisensi turunan: AGPL-3.0.
+//
+// CATATAN media: field `media` pada pesan (lampiran image) TIDAK pernah
+// diisi oleh prompt-builder saat ini — builder teks murni. Cabang media
+// di bawah dipertahankan sebagai jalur kompatibilitas untuk pemanggil
+// yang membangun pesan ber-media manual; tidak terpicu dari jalur utama.
 
 /**
  * @typedef {Object} ChatMessage

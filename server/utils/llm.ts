@@ -1,6 +1,7 @@
-import { buildUpstreamRequest, createStreamNormalizer, isSamplingFieldError, isOpenAICompatible } from '~~/packages/st-core/src/providers.js'
-import { convertPrompt } from '~~/packages/st-core/src/prompt-converters.js'
-import { safeUrl } from './security'
+import { buildUpstreamRequest, createStreamNormalizer, isSamplingFieldError, isOpenAICompatible } from '~~/packages/st-core/src/index.js'
+import { convertPrompt } from '~~/packages/st-core/src/index.js'
+import { safeUrl, upstreamErrorMessage } from './security'
+import { pinnedFetch } from './pinned-fetch'
 
 export interface LlmSettings {
   provider: string
@@ -35,6 +36,61 @@ function contentToText(content: any): string {
   }
   if (content && typeof content === 'object' && typeof content.text === 'string') return content.text
   return ''
+}
+
+export interface SamplingRetryResult {
+  response: Response
+  spec: any
+  /** Badan error upstream terakhir (untuk log; JANGAN dikembalikan ke klien). */
+  detail: string
+  retried: boolean
+}
+
+/**
+ * Fetch upstream dengan satu kali retry tanpa sampling bila provider
+ * menolak field sampling (400/422 + isSamplingFieldError).
+ * SATU-SATUNYA implementasi retry sampling — dipakai jalur generate
+ * (handlers/prompt.ts) dan jalur sekali-jalan (completeTextResult).
+ *
+ * @param requestInput input mentah buildUpstreamRequest (bisa di-rebuild dengan sampling:false)
+ * @param initialSpec spec dari buildUpstreamRequest(requestInput)
+ * @param timeoutMs timeout per percobaan
+ * @param tag label log, mis. '[generate]' / '[llm]'
+ * @throws bila fetch pertama gagal jaringan (pemanggil membungkus pesan errornya sendiri)
+ */
+export async function fetchWithSamplingRetry(
+  requestInput: any,
+  initialSpec: any,
+  timeoutMs: number,
+  tag = '[llm]',
+): Promise<SamplingRetryResult> {
+  let spec = initialSpec
+  const doFetch = (s: any) => pinnedFetch(s.url, {
+    method: 'POST',
+    headers: s.headers,
+    body: JSON.stringify(s.body),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+
+  const response = await doFetch(spec)
+  if (response.ok) return { response, spec, detail: '', retried: false }
+
+  const detail = await response.text().catch(() => '')
+  if (!((response.status === 400 || response.status === 422) && isSamplingFieldError(detail))) {
+    // Bukan kesalahan sampling: kembalikan respons asli + detail untuk log.
+    // Body sudah terbaca di sini; pemanggil membaca detail dari hasil ini.
+    return { response, spec, detail, retried: false }
+  }
+
+  spec = buildUpstreamRequest({ ...requestInput, sampling: false })
+  try {
+    const retryRes = await doFetch(spec)
+    const retryDetail = retryRes.ok ? '' : await retryRes.text().catch(() => '')
+    return { response: retryRes, spec, detail: retryDetail, retried: true }
+  } catch (error: any) {
+    console.error(`${tag} upstream tidak terjangkau (retry): ${error?.message || error}`)
+    throw error
+  }
 }
 
 async function collectStream(body: ReadableStream<Uint8Array>, kind: string) {
@@ -112,40 +168,21 @@ export async function completeTextResult(settings: LlmSettings, messages: { role
     return { text: '', error: `provider/URL tidak valid: ${error?.message || error}` }
   }
 
-  let response: Response
+  let fetched: SamplingRetryResult
   try {
-    response = await fetch(spec.url, {
-      method: 'POST',
-      headers: spec.headers,
-      body: JSON.stringify(spec.body),
-      signal: AbortSignal.timeout(settings.timeoutMs ?? 45000),
-    })
+    fetched = await fetchWithSamplingRetry(requestInput, spec, settings.timeoutMs ?? 45000, '[llm]')
   } catch (error: any) {
-    return { text: '', error: `upstream tidak terjangkau: ${error?.message || error}` }
+    console.error(`[llm] upstream tidak terjangkau: ${error?.message || error}`)
+    return { text: '', error: 'upstream tidak terjangkau' }
   }
-
-  let upstreamDetail = ''
-  if (!response.ok) {
-    upstreamDetail = await response.text().catch(() => '')
-    if ((response.status === 400 || response.status === 422) && isSamplingFieldError(upstreamDetail)) {
-      spec = buildUpstreamRequest({ ...requestInput, sampling: false })
-      try {
-        response = await fetch(spec.url, {
-          method: 'POST',
-          headers: spec.headers,
-          body: JSON.stringify(spec.body),
-          signal: AbortSignal.timeout(settings.timeoutMs ?? 45000),
-        })
-        upstreamDetail = response.ok ? '' : await response.text().catch(() => '')
-      } catch (error: any) {
-        return { text: '', error: `upstream tidak terjangkau: ${error?.message || error}` }
-      }
-    }
-  }
+  const response = fetched.response
+  spec = fetched.spec
+  const upstreamDetail = fetched.detail
 
   if (!response.ok) {
-    const detail = upstreamDetail || await response.text().catch(() => '')
-    return { text: '', status: response.status, error: `upstream error ${response.status}: ${detail.slice(0, 300)}` }
+    // Detail upstream hanya untuk log server; klien menerima pesan generik.
+    console.error(`[llm] upstream ${response.status}: ${(upstreamDetail || '').slice(0, 800)}`)
+    return { text: '', status: response.status, error: upstreamErrorMessage(response.status) }
   }
   if (!response.body) return { text: '', status: response.status, error: 'upstream tidak mengirim body' }
 

@@ -50,16 +50,5 @@ export const usePlotDraft = () =>
 export const draftLength = (d: PlotDraft) =>
   d.title.length + d.description.length + d.narrator.length + d.openingLine.length + d.episode.length + d.about.length
 
-export const sourcebooks = [
-  { title: 'Various Explanations', desc: 'Various things', messages: '1.0K', plots: '0 Plots', author: '@HoNomIzU' },
-  { title: 'Directing Horror', desc: 'A damp, gloomy atmosphere.', messages: '6.1M', plots: '70 Plots', author: '@ShortFrug0053' },
-  { title: 'Four Seasons and Culture of Modern Japan', desc: 'Designed for modern Japan and youth-oriented stories.', messages: '5,029M', plots: '1,867 Plots', author: '@NightBird_48' },
-  { title: 'AI Conversation Adjustment Lore', desc: 'This single volume should cover everything.', messages: '6,015M', plots: '15,594 Plots', author: '@Yamazakey' },
-  { title: 'Fantasy World Basics', desc: 'Magic systems, guilds, and travel.', messages: '812K', plots: '940 Plots', author: '@GuildClerk' },
-]
-
-export const feedPosts = [
-  { name: 'ホノミズ', handle: '@HoNomIzU', when: '2h ago', text: 'Published a new plot', storyId: 'tunnel5' },
-  { name: 'ShortFrug0053', handle: '@ShortFrug0053', when: '1d ago', text: 'Updated the sourcebook “Directing Horror”', storyId: 's4' },
-  { name: 'NightBird_48', handle: '@NightBird_48', when: '3d ago', text: 'Published a new plot', storyId: 's6' },
-]
+// Konstanta demo sourcebooks/feedPosts sudah dihapus: data kini hanya
+// berasal dari database (useLibrary / /api/doc/list-data).

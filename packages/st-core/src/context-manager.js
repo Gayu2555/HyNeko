@@ -3,7 +3,44 @@
 import { countTokens, encodeChat } from 'gpt-tokenizer';
 
 const MESSAGE_OVERHEAD = 4;
-const SAFETY_MARGIN = 16;
+// Safety margin proporsional: 2% dari contextSize, dijepit [16, 256].
+// Tetap 16 token untuk konteks kecil; konteks besar mendapat bantalan
+// yang sebanding (sebelumnya tetap 16 untuk semua ukuran).
+const SAFETY_MARGIN_MIN = 16;
+const SAFETY_MARGIN_MAX = 256;
+const SAFETY_MARGIN_RATIO = 0.02;
+
+export function safetyMarginFor(contextSize, budget) {
+    const base = Number(contextSize) || Number(budget) || 0;
+    if (!base) return SAFETY_MARGIN_MIN;
+    return Math.min(SAFETY_MARGIN_MAX, Math.max(SAFETY_MARGIN_MIN, Math.round(base * SAFETY_MARGIN_RATIO)));
+}
+
+// Faktor koreksi tokenizer gpt-4o universal per provider.
+// Tokenizer Claude/Gemini/lokal cenderung menghasilkan jumlah berbeda
+// untuk teks yang sama (umumnya dalam ±15%). Faktor >1 membuat estimasi
+// konservatif (fit lebih ketat). Provider tak dikenal memakai 1.0.
+const TOKENIZER_FACTOR = {
+    openai: 1.0,
+    'openai-compatible': 1.0,
+    router: 1.0,
+    openrouter: 1.0,
+    deepseek: 1.05,
+    claude: 1.1,
+    anthropic: 1.1,
+    'anthropic-compatible': 1.1,
+    gemini: 1.05,
+    google: 1.05,
+    cohere: 1.05,
+    mistral: 1.05,
+    xai: 1.05,
+    local: 1.15,
+};
+
+export function tokenizerFactorFor(provider) {
+    const key = String(provider || '').toLowerCase();
+    return TOKENIZER_FACTOR[key] ?? (key.includes('claude') || key.includes('anthropic') ? 1.1 : 1.0);
+}
 
 /**
  * @param {string} text
@@ -55,30 +92,42 @@ export function resolveBudget(input = {}) {
 
 /**
  * Ambil pesan terbaru yang muat dalam budget, urutan tetap kronologis.
- * @param {{role?: string, content?: string, name?: string}[]} history
- * @param {{budget?: number, baseTokens?: number, safety?: number}} [options]
+ * History HARUS sudah diexpand sebelum masuk sini (prompt-builder
+ * meng-expand dulu, baru fit) — estimasi token selalu terhadap teks final.
+ * @param {{role?: string, content?: string, name?: string}[]} history - pesan TEREXPAND
+ * @param {{budget?: number, baseTokens?: number, safety?: number, contextSize?: number, provider?: string}} [options]
  * @returns {{messages: any[], used: number, dropped: number}}
  */
-export function fitHistory(history, options = {}) {
+ export function fitHistory(history, options = {}) {
     const items = Array.isArray(history) ? history : [];
     const budget = Number(options.budget) || 0;
+    const factor = tokenizerFactorFor(options.provider);
     if (budget <= 0) {
-        return { messages: items, used: countMessages(items), dropped: 0 };
+        return { messages: items, used: Math.round(countMessages(items) * factor), dropped: 0 };
     }
 
     const baseTokens = Number(options.baseTokens) || 0;
-    const safety = options.safety === undefined ? SAFETY_MARGIN : Number(options.safety) || 0;
-    const available = Math.max(0, budget - baseTokens - safety);
+    const safety = options.safety === undefined
+        ? safetyMarginFor(options.contextSize, budget)
+        : Number(options.safety) || 0;
+    const available = Math.max(0, budget - Math.round(baseTokens * factor) - safety);
 
+    // Dulu: dua pesan terakhir dipaksa masuk walaupun meledakkan budget.
+    // Sekarang: pesan yang sendirian sudah melewati sisa budget dilewati
+    // (dropped), bukan dipaksa; pesan berukuran wajar tetap diambil.
     const picked = [];
     let used = 0;
     for (let index = items.length - 1; index >= 0; index--) {
-        const tokens = countMessage(items[index]);
-        if (used + tokens > available) break;
+        const tokens = Math.round(countMessage(items[index]) * factor);
+
+        if (used + tokens > available) {
+            continue;
+        }
+
         picked.push(items[index]);
         used += tokens;
     }
     picked.reverse();
 
     return { messages: picked, used, dropped: items.length - picked.length };
-}
+ }

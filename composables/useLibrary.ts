@@ -1,4 +1,4 @@
-import type { Story } from '~/composables/useMockData'
+import type { Story } from '~/utils/types'
 import { useApi } from '~/composables/useApi'
 import { plotToStoryCard } from '~/composables/usePlotStory'
 
@@ -9,9 +9,14 @@ export interface LibrarySourcebook {
   entries: { keyword: string; content: string }[]
 }
 
-/** Story gabungan DB + mock (DB diprioritaskan). */
+/**
+ * Katalog dari DB via endpoint bulk /api/doc/list-data:
+ * satu request per type (data + updatedAt + liked), bukan pola
+ * list → load per-id → load like (N+1) seperti sebelumnya.
+ * Plot menang atas story legacy dengan id sama.
+ */
 export function useLibrary() {
-  const { listDocs, loadDoc, loadDocWithMeta } = useApi()
+  const { listData } = useApi()
   const stories = ref<Story[]>([])
   const sourcebooks = ref<LibrarySourcebook[]>([])
   const loading = ref(true)
@@ -19,39 +24,31 @@ export function useLibrary() {
   async function load() {
     loading.value = true
     try {
-      const [plotIds, storyIds, sbIds] = await Promise.all([
-        listDocs('plot'),
-        listDocs('story'),
-        listDocs('sourcebook'),
+      const [plotRows, storyRows, sbRows] = await Promise.all([
+        listData('plot').catch(() => []),
+        listData('story').catch(() => []),
+        listData('sourcebook').catch(() => []),
       ])
-      const [dbPlots, dbStories, dbSbs] = await Promise.all([
-        Promise.all(plotIds.map(async (id) => {
-          const row = await loadDocWithMeta('plot', id).catch(() => null)
-          if (!row?.data || !Object.keys(row.data).length) return null
-          // Like hidup di dokumen terpisah agar tidak menimpa suntingan plot.
-          const like = await loadDoc('like', id).catch(() => null)
-          const liked = like?.liked === true
-          const card = plotToStoryCard({ id, ...row.data, _updatedAt: row.updatedAt })
-          return { ...card, likedByUser: liked, likes: (card.likes || 0) + (liked ? 1 : 0) }
-        })),
-        Promise.all(storyIds.map(async (id) => {
-          const row = await loadDocWithMeta('story', id).catch(() => null)
-          if (!row?.data || !Object.keys(row.data).length) return null
-          const like = await loadDoc('like', id).catch(() => null)
-          const liked = like?.liked === true
-          const card = plotToStoryCard({ id, ...row.data, _updatedAt: row.updatedAt })
-          return { ...card, likedByUser: liked, likes: (card.likes || 0) + (liked ? 1 : 0) }
-        })),
-        Promise.all(sbIds.map(async (id) => {
-          const doc = await loadDoc('sourcebook', id).catch(() => null)
-          return doc ? { id, ...doc } : null
-        })),
-      ])
+      const toStory = (row: { id: string; data: any; updatedAt: number; liked?: boolean }): Story | null => {
+        if (!row?.data || !Object.keys(row.data).length) return null
+        const card = plotToStoryCard({ id: row.id, ...row.data, _updatedAt: row.updatedAt })
+        const liked = row.liked === true
+        return { ...card, likedByUser: liked, likes: (card.likes || 0) + (liked ? 1 : 0) }
+      }
       const merged = new Map<string, Story>()
-      for (const story of dbStories.filter(Boolean) as Story[]) merged.set(story.id, story)
-      for (const plot of dbPlots.filter(Boolean) as Story[]) merged.set(plot.id, plot)
+      for (const row of storyRows) {
+        const story = toStory(row)
+        if (story) merged.set(story.id, story)
+      }
+      for (const row of plotRows) {
+        const story = toStory(row)
+        if (story) merged.set(story.id, story)
+      }
       stories.value = [...merged.values()].filter((s) => Boolean(s.title))
-      sourcebooks.value = (dbSbs.filter(Boolean) as LibrarySourcebook[]).filter((b) => Boolean(b.title))
+      sourcebooks.value = sbRows
+        .filter((row) => row?.data && Object.keys(row.data).length)
+        .map((row) => ({ id: row.id, ...row.data }))
+        .filter((b: any) => Boolean(b.title))
     } catch {
       stories.value = []
       sourcebooks.value = []

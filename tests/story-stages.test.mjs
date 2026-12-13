@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeBible, plotFieldsFromBible } from '../packages/st-core/src/story-stages.js'
+import { normalizeBible, plotFieldsFromBible } from '../packages/st-core/src/index.js'
 
 test('plot fields use the edited Story Bible as the canonical source', () => {
   const bible = normalizeBible({

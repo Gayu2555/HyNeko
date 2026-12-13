@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
         v-if="open"
         class="absolute z-50 min-w-[184px] overflow-hidden rounded-xl border border-line bg-card py-1 shadow-2xl"
         :class="[
-          drop === 'up' ? 'bottom-full mb-1' : 'mt-1',
+          drop === 'up' ? 'bottom-full mb-1' : 'top-full mt-1',
           align === 'right' ? 'right-0' : 'left-0',
         ]"
       >

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ middleware: ['auth'], auth: true })
 import { X, Plus, Trash2 } from 'lucide-vue-next'
 
 const router = useRouter()
@@ -41,7 +42,7 @@ async function save() {
       <FormField v-model="form.description" label="Description" placeholder="What does it cover?" :rows="3" />
 
       <h2 class="pt-2 text-base font-bold">Entries</h2>
-      <p class="-mt-3 text-xs text-muted">When a keyword comes up in chat, its content is added to the AI’s context.</p>
+      <p class="-mt-4 text-xs text-muted">When a keyword comes up in chat, its content is added to the AI’s context.</p>
       <div v-for="(e, i) in form.entries" :key="i" class="space-y-4 rounded-2xl bg-card p-4">
         <div class="flex items-center justify-between text-sm font-bold">
           Entry {{ i + 1 }}

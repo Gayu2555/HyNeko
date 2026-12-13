@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { optionToUserMessage, splitResponseOptions } from '../packages/st-core/src/response-options.js'
+import { optionToUserMessage, splitResponseOptions } from '../packages/st-core/src/index.js'
 
 const BODY = 'The kettle clicks off.\nJasmine: "Tea?"'
 

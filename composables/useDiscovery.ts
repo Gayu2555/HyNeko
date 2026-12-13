@@ -1,4 +1,4 @@
-// Discovery + search scoring — implementasi murni di packages/st-core/src/discovery.js
+// Discovery + search scoring — implementasi murni di packages/st-core/src/index.js
 // agar bisa diuji dengan node:test tanpa build Nuxt.
 // @ts-ignore - modul JS murni
 export {
@@ -16,9 +16,9 @@ export {
   rankStories,
   topTags,
   formatRelative,
-} from '~/packages/st-core/src/discovery.js'
+} from '~/packages/st-core/src/index.js'
 
-import type { Story } from '~/composables/useMockData'
+import type { Story } from '~/utils/types'
 
 export type DiscoveryMode = 'discover' | 'latest' | 'ranking'
 

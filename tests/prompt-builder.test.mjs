@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChatPrompt } from '../packages/st-core/src/prompt-builder.js'
-import { DEFAULT_PROMPT_BLOCKS } from '../packages/st-core/src/prompt-blocks.js'
+import { buildChatPrompt } from '../packages/st-core/src/index.js'
+import { DEFAULT_PROMPT_BLOCKS } from '../packages/st-core/src/index.js'
 
 function baseInput(extra = {}) {
   return {

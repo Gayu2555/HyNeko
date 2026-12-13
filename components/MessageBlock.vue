@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Pencil, Trash2 } from 'lucide-vue-next'
-import type { ChatMessage } from '~/composables/useMockData'
+import type { ChatMessage } from '~/utils/types'
 import type { Speaker } from '~/utils/chatRender'
 import { parseInlineMarkdown, parseMessageSegments, splitInlineSegments, splitSpeakerBlocks } from '~/utils/chatRender'
 
