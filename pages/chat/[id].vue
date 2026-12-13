@@ -64,27 +64,47 @@ const sourceDoc = ref<any>(null)
 const sourceType = ref<'story' | 'plot' | null>(null)
 const chatSpeakers = computed(() => {
   const doc = sourceDoc.value || {}
-  const cast = doc?.castNetwork?.characters || doc?.storyBible?.characters || []
+  // Cast RESMI: plot.characters (editor) + castNetwork + storyBible.
+  // PP editor disimpan di characters[].avatar — wajib ikut dibaca.
+  const officialCast = [
+    ...(Array.isArray(doc?.characters) ? doc.characters : []),
+    ...(Array.isArray(doc?.castNetwork?.characters) ? doc.castNetwork.characters : []),
+    ...(Array.isArray(doc?.storyBible?.characters) ? doc.storyBible.characters : []),
+  ]
   const excluded = new Set([opts.userName]
     .map((name) => String(name || '').trim().toLowerCase())
     .filter(Boolean))
-  const names: string[] = []
+  const byName = new Map<string, { name: string; official: boolean }>()
   const mainName = String(opts.charName || '').trim()
-  if (mainName) names.push(mainName)
-  for (const character of Array.isArray(cast) ? cast : []) {
-    const name = String(character?.name || '').trim()
-    if (name && !names.some((existing) => existing.toLowerCase() === name.toLowerCase())) names.push(name)
+  const add = (name: string, official: boolean) => {
+    const clean = String(name || '').trim()
+    if (!clean || excluded.has(clean.toLowerCase())) return
+    const key = clean.toLowerCase()
+    const prev = byName.get(key)
+    byName.set(key, { name: prev?.name || clean, official: prev?.official || official })
   }
-  const kept = names.filter((name) => !excluded.has(name.toLowerCase()))
+  if (mainName) add(mainName, true)
+  for (const character of officialCast) add(String(character?.name || ''), true)
+  // NPC spawn situasional dari world state: boleh bicara sebagai bubble
+  // sendiri, tetapi TIDAK resmi dan tanpa PP (avatar kosong = tanpa lingkaran).
+  for (const npc of worldState.value?.present || []) add(String((npc as any)?.name || ''), false)
+
+  const entries = [...byName.values()]
   const firstCounts = new Map<string, number>()
-  for (const name of kept) {
-    const first = name.split(/\s+/)[0].toLowerCase()
+  for (const entry of entries) {
+    const first = entry.name.split(/\s+/)[0].toLowerCase()
     firstCounts.set(first, (firstCounts.get(first) || 0) + 1)
   }
-  return kept.map((name) => {
-    const first = name.split(/\s+/)[0]
-    const aliasOk = first.length >= 3 && first.toLowerCase() !== name.toLowerCase() && firstCounts.get(first.toLowerCase()) === 1
-    return { name, aliases: aliasOk ? [first] : [], avatar: speakerAvatars.value[name] || '' }
+  return entries.map((entry) => {
+    const first = entry.name.split(/\s+/)[0]
+    const aliasOk = first.length >= 3 && first.toLowerCase() !== entry.name.toLowerCase() && firstCounts.get(first.toLowerCase()) === 1
+    return {
+      name: entry.name,
+      aliases: aliasOk ? [first] : [],
+      // PP hanya untuk cast resmi; spawn NPC tidak pernah punya PP.
+      avatar: entry.official ? (speakerAvatars.value[entry.name] || '') : '',
+      official: entry.official,
+    }
   })
 })
 const worldAuto = ref(localStorage.getItem('yume_world_auto') !== '0')
@@ -704,11 +724,12 @@ async function applyDocContext(doc: any) {
   const character = doc?.character || doc?.characters?.[0]
   if (character?.name) opts.charName = String(character.name)
   if (character?.avatar) charAvatar.value = await getObjectDataUrl(String(character.avatar)).catch(() => '')
-  const cast = (Array.isArray(doc?.castNetwork?.characters)
-    ? doc.castNetwork.characters
-    : Array.isArray(doc?.storyBible?.characters)
-      ? doc.storyBible.characters
-      : []).slice(0, 24)
+  // PP dari SEMUA sumber cast resmi: characters (editor) adalah sumber utama.
+  const cast = [
+    ...(Array.isArray(doc?.characters) ? doc.characters : []),
+    ...(Array.isArray(doc?.castNetwork?.characters) ? doc.castNetwork.characters : []),
+    ...(Array.isArray(doc?.storyBible?.characters) ? doc.storyBible.characters : []),
+  ].slice(0, 24)
   const avatars: Record<string, string> = {}
   await Promise.all(cast.map(async (entry: any) => {
     const name = String(entry?.name || '').trim()

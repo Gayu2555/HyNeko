@@ -19,7 +19,10 @@ export interface ChatSegment {
 export interface Speaker {
   name: string
   aliases?: string[]
+  /** PP hanya untuk cast resmi; NPC spawn kekosongan (tanpa foto, tanpa lingkaran inisial). */
   avatar?: string
+  /** true = cast resmi dari plot/bible; false = NPC spawn situasional. */
+  official?: boolean
 }
 
 export interface SpeakerTurn {

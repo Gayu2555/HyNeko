@@ -125,6 +125,17 @@ function initialFor(speaker: string) {
   return (speaker || props.message.name || 'C').trim().charAt(0).toUpperCase() || 'C'
 }
 
+/** Cast resmi (punya entri speakers berflag official, atau karakter utama pesan). */
+function isOfficialSpeaker(speaker: string) {
+  if (!speaker || speaker.toLowerCase() === mainName.value.toLowerCase()) return true
+  const entry = speakerEntry(speaker)
+  // Entri tanpa info official (kompatibilitas pemanggil lama) dianggap resmi
+  // BILA punya PP; spawn NPC eksplisit official:false tidak pernah lingkaran.
+  if (!entry) return false
+  if (entry.official === false) return false
+  return true
+}
+
 function onEditInput(event: Event) {
   emit('update:edit-text', (event.target as HTMLTextAreaElement).value)
 }
@@ -137,14 +148,18 @@ const segmentClass: Record<string, string> = {
 </script>
 
 <template>
-  <div v-if="message.role === 'narration'" class="px-1 text-[15px] italic leading-relaxed text-[#8f8f8f]">
-    <p v-for="(segment, index) in renderedSegments" :key="index" class="whitespace-pre-wrap">
-      <span
-        v-for="(token, tokenIndex) in segment.tokens"
-        :key="tokenIndex"
-        :class="{ 'font-bold': token.bold, 'italic': token.italic, 'font-mono text-[0.9em]': token.code }"
-      >{{ token.text }}</span>
-    </p>
+  <!-- Narasi: tanpa bubble, italic abu, ikon ≡ kecil di kiri (gaya referensi). -->
+  <div v-if="message.role === 'narration'" class="flex gap-2 px-1 text-[15px] italic leading-relaxed text-[#a3a3a3]">
+    <span class="mt-1 shrink-0 select-none text-[13px] leading-none text-[#666]" aria-hidden="true">≡</span>
+    <div class="min-w-0">
+      <p v-for="(segment, index) in renderedSegments" :key="index" class="whitespace-pre-wrap">
+        <span
+          v-for="(token, tokenIndex) in segment.tokens"
+          :key="tokenIndex"
+          :class="{ 'font-bold': token.bold, 'italic': token.italic, 'font-mono text-[0.9em]': token.code }"
+        >{{ token.text }}</span>
+      </p>
+    </div>
   </div>
 
   <div v-else-if="message.role === 'character'" class="space-y-2.5">
@@ -165,11 +180,14 @@ const segmentClass: Record<string, string> = {
 
     <template v-else>
       <div v-for="(group, groupIndex) in visibleGroups" :key="groupIndex" class="group flex gap-2.5">
+        <!-- PP hanya untuk cast resmi yang punya foto. NPC spawn tanpa PP:
+             TANPA lingkaran sama sekali (bubble tetap tampil, tanpa ident) —
+             bukan lingkaran inisial. -->
         <img v-if="avatarFor(group.speaker)" :src="avatarFor(group.speaker)" alt="" class="h-9 w-9 shrink-0 rounded-full object-cover" />
-        <div v-else class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-rose-200 to-amber-300 text-xs font-bold text-black/70">{{ initialFor(group.speaker) }}</div>
+        <div v-else-if="isOfficialSpeaker(group.speaker)" class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-rose-200 to-amber-300 text-xs font-bold text-black/70">{{ initialFor(group.speaker) }}</div>
         <div class="min-w-0 max-w-[85%]">
-          <p v-if="showGroupName(groupIndex)" class="mb-1 text-xs text-muted">{{ group.speaker || message.name || 'Character' }}</p>
-          <div class="relative rounded-2xl rounded-tl-md bg-card px-4 py-3 text-[15px] leading-relaxed">
+          <p v-if="showGroupName(groupIndex)" class="mb-1 text-[13px] text-[#bdbdbd]">{{ group.speaker || message.name || 'Character' }}</p>
+          <div class="relative rounded-2xl rounded-tl-md bg-[#2b2b2b] px-4 py-3 text-[15px] leading-relaxed">
             <div v-if="editingGroup === groupIndex" class="flex flex-col gap-1">
               <textarea v-model="groupEditText" rows="3" class="rounded border border-line bg-ink px-2 py-1 text-[15px] outline-none" />
               <div class="flex gap-1">
@@ -203,7 +221,7 @@ const segmentClass: Record<string, string> = {
 
   <div v-else class="group flex justify-end gap-2.5">
     <div class="min-w-0 max-w-[85%]">
-      <p v-if="showName !== false" class="mb-1 text-right text-xs text-muted">{{ message.name || userName || 'You' }}</p>
+      <p v-if="showName !== false" class="mb-1 text-right text-[13px] text-[#8ab4ff]">{{ message.name || userName || 'You' }}</p>
       <div v-if="editing" class="flex flex-col gap-1">
         <textarea :value="editText" rows="3" class="rounded border border-line bg-card px-2 py-1 text-[15px] outline-none" @input="onEditInput" />
         <div class="flex justify-end gap-1">
@@ -211,7 +229,7 @@ const segmentClass: Record<string, string> = {
           <button class="rounded border border-line px-2 py-0.5 text-[10px]" @click="emit('cancel')">Batal</button>
         </div>
       </div>
-      <div v-else class="relative rounded-2xl rounded-tr-md bg-brand px-4 py-3 text-[15px] leading-relaxed">
+      <div v-else class="relative rounded-2xl rounded-tr-md bg-[#5b5bd6] px-4 py-3 text-[15px] leading-relaxed">
         <div class="space-y-2">
           <p
             v-for="(segment, index) in renderedSegments"
