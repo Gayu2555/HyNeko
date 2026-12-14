@@ -23,7 +23,8 @@ test('session cache watcher installed once (guard), not per useApi() call', () =
 })
 
 test('restoreSnapshot resets summary state', () => {
-  const src = read('pages/chat/[id].vue')
+  // Logika sesi chat kini di composable (useChatSession), bukan god-page.
+  const src = read('composables/useChatSession.ts')
   const fn = src.slice(src.indexOf('async function restoreSnapshot'))
   const body = fn.slice(0, fn.indexOf('\n}\n'))
   assert.match(body, /historySummary\.value = ''/)

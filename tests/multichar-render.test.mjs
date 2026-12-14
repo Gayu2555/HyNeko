@@ -31,7 +31,8 @@ test('speaker labels split into per-speaker bubbles', () => {
 })
 
 test('official flag: spawn NPC has no avatar, official cast keeps PP', () => {
-  const chat = read('pages/chat/[id].vue')
+  // Logika sesi chat (termasuk cast resmi/PP) kini di composable.
+  const chat = read('composables/useChatSession.ts')
   assert.match(chat, /official: entry\.official/)
   assert.match(chat, /PP hanya untuk cast resmi/)
   // applyDocContext memuat PP dari doc.characters (sumber editor), bukan hanya bible.
