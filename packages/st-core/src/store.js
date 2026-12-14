@@ -364,32 +364,69 @@ export function relatedDocTypes(type) {
     return [];
 }
 
+export function prettifyChatTitle(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    // Sudah terbaca (mengandung spasi): pakai apa adanya.
+    if (/\s/.test(raw)) return raw;
+    // Slug lama "pintu-yang-tidak-tertutup-rapat-mxde7y6n": pisah strip
+    // suffix acak 6-8 char di akhir, ganti '-' dengan spasi, kapitalisasi
+    // kata pertama. Bukan judul asli — hanya fallback tampilan terakhir.
+    const withoutSuffix = raw.replace(/-[a-z0-9]{6,8}$/i, '');
+    const words = withoutSuffix.split('-').map((word) => word.trim()).filter(Boolean);
+    if (!words.length) return raw;
+    const sentence = words.join(' ');
+    return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+function chatPreviewText(messages) {
+    if (!Array.isArray(messages)) return '';
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+        const message = messages[index];
+        const text = String(message?.text || message?.content || '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        if (message?.role === 'user') return text;
+        if (message?.role === 'character' || message?.role === 'assistant' || message?.role === 'narration') return text;
+    }
+    return '';
+}
+
 /**
- * Daftar chat + judul dalam satu query (menghindari N+1).
- * Hanya chat yang masih punya plot/story induk yang ditampilkan, sehingga
- * chat tanpa plot dari plot yang sudah dihapus tidak muncul lagi.
+ * Daftar chat + judul + cover/avatar plot induk + cuplikan pesan terakhir.
+ * Satu query utama; preview diambil dari dokumen chat itu sendiri (tanpa
+ * N+1 fetch terpisah di klien). Hanya chat yang masih punya plot/story
+ * induk yang ditampilkan.
  * @param {string} user
- * @returns {Promise<{id: string, title: string}[]>}
+ * @returns {Promise<{id: string, title: string, preview: string, coverClass: string, coverImage: string, avatar: string}[]>}
  */
 export async function listChatsMeta(user) {
     if (!isDbReady()) throw new Error('database belum siap');
     const pool = getPool();
     if (!pool) return [];
     const res = await pool.query(
-        `SELECT c.id, COALESCE(m.data->>'title', c.id) AS title
+        `SELECT c.id, c.data AS chatData,
+                COALESCE(NULLIF(m.data->>'title', ''), NULLIF(p.data->>'title', ''), NULLIF(p.data->>'name', ''), c.id) AS title,
+                COALESCE(p.data->>'cover', '') AS coverClass,
+                COALESCE(p.data->>'coverImage', '') AS coverImage,
+                COALESCE(p.data->>'character'->>'avatar', (p.data->'characters'->0)->>'avatar', '') AS avatar
          FROM documents c
          LEFT JOIN documents m
            ON m.user_handle = c.user_handle AND m.type = 'chat_meta' AND m.id = c.id
+         LEFT JOIN documents p
+           ON p.user_handle = c.user_handle AND p.id = c.id AND p.type IN ('plot', 'story')
          WHERE c.user_handle = $1 AND c.type = 'chat'
-           AND EXISTS (
-             SELECT 1 FROM documents p
-             WHERE p.user_handle = c.user_handle AND p.id = c.id
-               AND p.type IN ('plot', 'story')
-           )
+           AND p.id IS NOT NULL
          ORDER BY c.updated_at DESC, c.id`,
         [user],
     );
-    return res.rows.map((r) => ({ id: r.id, title: r.title || r.id }));
+    return res.rows.map((r) => ({
+        id: r.id,
+        title: prettifyChatTitle(r.title || r.id),
+        preview: chatPreviewText(r.chatData),
+        coverClass: String(r.coverClass || '').trim(),
+        coverImage: String(r.coverImage || '').trim(),
+        avatar: String(r.avatar || '').trim(),
+    }));
 }
 
 /**

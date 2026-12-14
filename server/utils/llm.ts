@@ -24,6 +24,10 @@ export interface LlmResult {
   error?: string
   status?: number
   finishReason?: string
+  /** true bila stream terputus di tengah (termasuk timeout); text parsial tetap dikembalikan. */
+  truncated?: boolean
+  /** Isi reasoning_content model thinking (fallback saja; text sudah berisi bila content kosong). */
+  reasoningText?: string
 }
 
 function contentToText(content: any): string {
@@ -58,18 +62,54 @@ export interface SamplingRetryResult {
  * @param tag label log, mis. '[generate]' / '[llm]'
  * @throws bila fetch pertama gagal jaringan (pemanggil membungkus pesan errornya sendiri)
  */
+// Timeout upstream dibedakan dua jenis: idle (antar-chunk) yang direset tiap
+// byte diterima, dan total sebagai pagar terakhir. AbortSignal.timeout(timeoutMs)
+// lama menembak seluruh generasi streaming — model lambat yang sah (>60s)
+// dibatalkan di tengah dan teks yang sudah terkumpul dibuang (gejala
+// "request berhasil tapi dianggap timeout"). Fetch memakai AbortController
+// yang di-reset oleh collectStream tiap chunk; total cap tetap sebagai pagar.
+export const UPSTREAM_IDLE_TIMEOUT_MS = 120_000
+export const UPSTREAM_TOTAL_TIMEOUT_MS = 600_000
+
+export function createUpstreamTimeoutSignal(timeoutMs: number) {
+  const controller = new AbortController()
+  const arm = (ms: number) => setTimeout(() => controller.abort(new Error('upstream idle timeout')), ms)
+  let timer = arm(timeoutMs)
+  let totalTimer: ReturnType<typeof setTimeout> | null = null
+  return {
+    signal: controller.signal,
+    // Panggil tiap chunk diterima: idle timer mulai lagi dari nol.
+    touch(idleMs?: number) {
+      clearTimeout(timer)
+      timer = arm(idleMs ?? timeoutMs)
+    },
+    armTotal(totalMs = UPSTREAM_TOTAL_TIMEOUT_MS) {
+      if (totalTimer) clearTimeout(totalTimer)
+      totalTimer = setTimeout(() => controller.abort(new Error('upstream total timeout')), totalMs)
+    },
+    stop() {
+      clearTimeout(timer)
+      if (totalTimer) clearTimeout(totalTimer)
+    },
+  }
+}
+
 export async function fetchWithSamplingRetry(
   requestInput: any,
   initialSpec: any,
   timeoutMs: number,
   tag = '[llm]',
+  timing?: ReturnType<typeof createUpstreamTimeoutSignal>,
 ): Promise<SamplingRetryResult> {
   let spec = initialSpec
   const doFetch = (s: any) => pinnedFetch(s.url, {
     method: 'POST',
     headers: s.headers,
     body: JSON.stringify(s.body),
-    signal: AbortSignal.timeout(timeoutMs),
+    // Tanpa timing eksplisit (jalur chat streaming): idle timeout tetap
+    // dipasang agar koneksi macet tidak hang selamanya, tapi tidak ada
+    // total cap di sini — pemanggil streaming yang mengatur total.
+    signal: timing ? timing.signal : AbortSignal.timeout(timeoutMs),
   })
 
   const response = await doFetch(spec)
@@ -93,11 +133,12 @@ export async function fetchWithSamplingRetry(
   }
 }
 
-async function collectStream(body: ReadableStream<Uint8Array>, kind: string) {
+async function collectStream(body: ReadableStream<Uint8Array>, kind: string, timing?: ReturnType<typeof createUpstreamTimeoutSignal>) {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   const normalizer = createStreamNormalizer(kind)
   let text = ''
+  let reasoningText = ''
   let buffer = ''
   let finishReason = ''
   let upstreamError = ''
@@ -114,29 +155,65 @@ async function collectStream(body: ReadableStream<Uint8Array>, kind: string) {
         return
       }
       const choice = json?.choices?.[0]
-      const content = choice?.delta?.content ?? choice?.delta?.text ?? choice?.message?.content
+      const delta = choice?.delta
+      const content = delta?.content ?? delta?.text ?? choice?.message?.content
       const piece = contentToText(content)
       if (piece) text += piece
+      // Model reasoning (DeepSeek R1/thinking, Qwen thinking, dsb.) mengirim
+      // isi di reasoning_content dan content kosong selama berpikir. Baca
+      // sebagai fallback terpisah: hanya dipakai bila content tetap kosong
+      // (B3) — tidak pernah dicampur ke text bila content akhirnya terisi.
+      const reasoning = delta?.reasoning_content ?? delta?.reasoning ?? choice?.message?.reasoning_content
+      const reasoningPiece = contentToText(reasoning)
+      if (reasoningPiece) reasoningText += reasoningPiece
       if (choice?.finish_reason) finishReason = String(choice.finish_reason)
     } catch {
       /* ignore non-JSON lines */
     }
   }
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += normalizer.push(decoder.decode(value, { stream: true }))
-    const lines = buffer.split('\n')
-    buffer = lines.pop() || ''
-    for (const line of lines) handleLine(line)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      // Byte diterima: idle timeout upstream mulai lagi dari nol (B1).
+      timing?.touch()
+      buffer += normalizer.push(decoder.decode(value, { stream: true }))
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) handleLine(line)
+    }
+    const tail = normalizer.flush()
+    if (tail) buffer += tail
+    if (buffer.trim()) handleLine(buffer)
+  } catch (error: any) {
+    // Stream terputus di tengah (termasuk idle/total timeout): teks yang
+    // sudah terkumpul TIDAK dibuang — parser architect bisa memulihkannya.
+    const partial = text.trim()
+    const message = String(error?.message || error || 'stream terputus')
+    console.error(`[llm] stream terputus setelah ${partial.length} karakter: ${message}`)
+    const normalizedFinish = (normalizer as any).finishReason
+    return {
+      text: partial,
+      reasoningText: reasoningText.trim(),
+      finishReason: finishReason || normalizedFinish || 'length',
+      error: upstreamError || message,
+      truncated: true,
+    }
   }
-  const tail = normalizer.flush()
-  if (tail) buffer += tail
-  if (buffer.trim()) handleLine(buffer)
   const normalizedFinish = (normalizer as any).finishReason
   if (!finishReason && normalizedFinish) finishReason = normalizedFinish
-  return { text: text.trim(), finishReason, error: upstreamError || undefined }
+  const finalText = text.trim()
+  return {
+    // Reasoning hanya fallback: bila content kosong tapi reasoning terisi,
+    // kembalikan reasoning sebagai teks agar parser bisa mencabut JSON
+    // dari dalamnya (stripReasoning di sisi pemanggil bila perlu).
+    text: finalText || reasoningText.trim(),
+    reasoningText: reasoningText.trim(),
+    finishReason,
+    error: upstreamError || undefined,
+    truncated: false,
+  }
 }
 
 export async function completeTextResult(settings: LlmSettings, messages: { role: string; content: string }[]): Promise<LlmResult> {
@@ -168,12 +245,28 @@ export async function completeTextResult(settings: LlmSettings, messages: { role
     return { text: '', error: `provider/URL tidak valid: ${error?.message || error}` }
   }
 
+  // Idle timeout (antar-chunk, direset tiap byte) menggantikan timeout total
+  // lama. settings.timeoutMs kini dibaca sebagai batas idle bila diberikan;
+  // total cap longgar sebagai pagar terakhir. Tanpa ini model lambat yang
+  // sah dibatalkan di tengah generasi (B1).
+  const idleMs = Math.max(30_000, settings.timeoutMs ?? UPSTREAM_IDLE_TIMEOUT_MS)
+  const timing = createUpstreamTimeoutSignal(idleMs)
+  timing.armTotal(UPSTREAM_TOTAL_TIMEOUT_MS)
+
   let fetched: SamplingRetryResult
   try {
-    fetched = await fetchWithSamplingRetry(requestInput, spec, settings.timeoutMs ?? 45000, '[llm]')
+    fetched = await fetchWithSamplingRetry(requestInput, spec, idleMs, '[llm]', timing)
   } catch (error: any) {
-    console.error(`[llm] upstream tidak terjangkau: ${error?.message || error}`)
-    return { text: '', error: 'upstream tidak terjangkau' }
+    timing.stop()
+    const message = String(error?.message || '')
+    const isTimeout = /timeout|abort/i.test(message)
+    console.error(`[llm] upstream tidak terjangkau: ${message || error} (timeout=${isTimeout})`)
+    return {
+      text: '',
+      error: isTimeout
+        ? 'upstream timeout: model tidak mengirim data (coba model lebih cepat / kurangi context, atau naikkan batas)'
+        : 'upstream tidak terjangkau',
+    }
   }
   const response = fetched.response
   spec = fetched.spec
@@ -182,12 +275,20 @@ export async function completeTextResult(settings: LlmSettings, messages: { role
   if (!response.ok) {
     // Detail upstream hanya untuk log server; klien menerima pesan generik.
     console.error(`[llm] upstream ${response.status}: ${(upstreamDetail || '').slice(0, 800)}`)
+    timing.stop()
     return { text: '', status: response.status, error: upstreamErrorMessage(response.status) }
   }
-  if (!response.body) return { text: '', status: response.status, error: 'upstream tidak mengirim body' }
+  if (!response.body) {
+    timing.stop()
+    return { text: '', status: response.status, error: 'upstream tidak mengirim body' }
+  }
 
-  const result = await collectStream(response.body, spec.kind)
-  return { ...result, status: response.status }
+  try {
+    const result = await collectStream(response.body, spec.kind, timing)
+    return { ...result, status: response.status }
+  } finally {
+    timing.stop()
+  }
 }
 
 export async function completeText(settings: LlmSettings, messages: { role: string; content: string }[]) {

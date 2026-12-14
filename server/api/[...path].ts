@@ -6,7 +6,7 @@ import { checkRateLimit, LLM_RATE_LIMIT, LLM_RATE_WINDOW_MS } from '../utils/rat
 import { clientIp } from './handlers/auth'
 import { readSessionToken, handleRegister, handleLogin, handleLogout, handleMe } from './handlers/auth'
 import { handlePromptGenerate } from './handlers/prompt'
-import { handleStoryArchitect, handleStoryAuto, handleStoryOpening } from './handlers/story'
+import { handleStoryArchitect, handleStoryOpening } from './handlers/story'
 import { handleChatSummarize, handleWorldPulse, handleWorldUpdate } from './handlers/world'
 import { handleKeysDelete, handleKeysList, handleKeysSave, handleModelsList, handleProviderTest } from './handlers/provider'
 import {
@@ -34,7 +34,6 @@ const LLM_PATHS = new Set([
   '/api/prompt/generate',
   '/api/story/opening',
   '/api/story/architect',
-  '/api/story/auto',
   '/api/chat/summarize',
   '/api/world/pulse',
   '/api/world/update',
@@ -104,7 +103,6 @@ const ROUTES: Record<string, (event: any) => Promise<any>> = {
 
   '/api/story/opening': handleStoryOpening,
   '/api/story/architect': handleStoryArchitect,
-  '/api/story/auto': handleStoryAuto,
 
   '/api/chat/summarize': handleChatSummarize,
 

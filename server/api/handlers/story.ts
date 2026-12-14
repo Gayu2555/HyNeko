@@ -1,6 +1,5 @@
-import { setHeader, setResponseStatus } from 'h3'
+﻿import { setHeader, setResponseStatus } from 'h3'
 import { ACTION_MAX_TOKENS, buildArchitectPrompt, parseArchitectOutput } from '~~/packages/st-core/src/index.js'
-import { buildPlotFromBible } from '~~/packages/st-core/src/index.js'
 import { STORY_STAGES } from '~~/packages/st-core/src/index.js'
 import { parseStateBlock } from '~~/packages/st-core/src/index.js'
 import { buildOpeningMessages, completeTextResult } from '../../utils/llm'
@@ -57,139 +56,6 @@ export async function handleStoryOpening(event: any) {
   }
 }
 
-export async function handleStoryAuto(event: any) {
-  try {
-    const body = await readJson(event)
-    const user = currentUser(event)
-    const stage = String(body.stage || 'ideas')
-    if (stage !== 'ideas' && stage !== 'draft') throw httpError('stage tidak dikenal', 400)
-    const prompt = clipText(body.prompt, 400)
-    if (!prompt) throw httpError('prompt wajib diisi', 400)
-
-    const idea = body.idea && typeof body.idea === 'object' ? body.idea : {}
-    const direction = clipText(body.direction, 200)
-    const rawContextSize = Math.max(0, Number(body.context_size) || 0)
-    const contextSize = rawContextSize >= 512 ? rawContextSize : 0
-    const stageMaxTokens = stage === 'ideas' ? 1400 : 2800
-    const requestedMaxTokens = Math.min(Math.max(Number(body.max_tokens) || stageMaxTokens, 256), 6000)
-    const maxTokens = contextSize > 0
-      ? Math.max(64, Math.min(requestedMaxTokens, contextSize < 1024 ? Math.floor(contextSize * 0.35) : Math.floor(contextSize / 2)))
-      : requestedMaxTokens
-    const requestedTemperature = Number(body.temperature)
-    const temperature = Number.isFinite(requestedTemperature)
-      ? Math.min(Math.max(requestedTemperature, 0), 2)
-      : (stage === 'ideas' ? 0.9 : 0.8)
-
-    const { provider, apiKey, customUrl } = await resolveStoryProvider(body, user)
-    const settings = {
-      provider,
-      customUrl,
-      apiKey,
-      model: String(body.model || 'gpt-4o-mini'),
-      maxTokens,
-      temperature,
-      timeoutMs: 60000,
-      frequencyPenalty: 0,
-      presencePenalty: 0,
-      penaltyMode: 'auto',
-    }
-
-    // Resep tipis di atas architect: wizard legacy (story-wizard.js + parsing
-    // ad-hoc) DIPENSIUNKAN. ideas = suggest pada stage description;
-    // draft = custom yang menghasilkan data draft plot. Kontrak respons
-    // lama {ideas} / {draft} dipertahankan persis.
-    const architectInput = stage === 'ideas'
-      ? prompt
-      : [prompt, idea?.title ? `Idea: ${idea.title}` : '', idea?.logline ? `Logline: ${idea.logline}` : '', direction].filter(Boolean).join('\n')
-    const built = buildArchitectPrompt({
-      action: stage === 'ideas' ? 'suggest' : 'custom',
-      stage: 'description',
-      context: stage === 'draft' ? { description: { concept: prompt }, ...idea } : {},
-      input: architectInput,
-      count: stage === 'ideas' ? 4 : 1,
-      contextSize,
-      maxTokens,
-      userName: String(body.user_name || 'User'),
-    })
-    if (built.usage) setHeader(event, 'X-Yume-Context', JSON.stringify(built.usage))
-
-    const result = await completeTextResult(settings, built.messages)
-    if (!result.text) {
-      const reason = result.error || (result.finishReason ? `finish_reason: ${result.finishReason}` : 'provider tidak mengirim konten')
-      throw httpError(`AI tidak mengembalikan jawaban: ${reason}`, 502)
-    }
-    const text = result.text
-    const parsed: any = parseArchitectOutput(text, {
-      stage: 'description',
-      action: stage === 'ideas' ? 'suggest' : 'custom',
-      context: {},
-    })
-
-    if (stage === 'ideas') {
-      const suggestions = Array.isArray(parsed?.suggestions) ? parsed.suggestions : []
-      const ideas = suggestions.map((s: any) => {
-        const p = s.payload && typeof s.payload === 'object' ? s.payload : {}
-        return {
-          title: clipText(s.title || p.title || p.concept || '', 80),
-          logline: clipText(p.premise || p.logline || s.description || '', 240),
-          tone: clipText(p.tone || p.genre || '', 60),
-          setting: clipText(p.setting || '', 120),
-          hook: clipText(p.hook || s.why || '', 240),
-          characters: Array.isArray(p.characters) ? p.characters.map((c: any) => clipText(typeof c === 'string' ? c : c?.name, 60)).filter(Boolean) : [],
-        }
-      }).filter((entry: any) => entry.title || entry.logline).slice(0, 6)
-      if (!ideas.length) {
-        const snippet = text.replace(/\s+/g, ' ').slice(0, 240)
-        throw httpError(`AI tidak mengembalikan ide yang valid. Respons: ${snippet}`, 502)
-      }
-      return { ideas }
-    }
-
-    // draft: bila architect mengembalikan bible/plot, petakan lewat kanonik;
-    // bila hanya data draft, pakai apa adanya (tetap dipotong aman).
-    const plotSource = parsed?.plot && typeof parsed.plot === 'object'
-      ? parsed.plot
-      : parsed?.bible
-        ? buildPlotFromBible(parsed.bible, { draft: { title: idea.title, description: idea.logline || prompt } })
-        : parsed?.data && typeof parsed.data === 'object'
-          ? parsed.data
-          : null
-    if (!plotSource) {
-      const snippet = text.replace(/\s+/g, ' ').slice(0, 240)
-      throw httpError(`AI tidak mengembalikan draft yang valid. Respons: ${snippet}`, 502)
-    }
-    const characters = (Array.isArray(plotSource.characters) ? plotSource.characters : [])
-      .map((c: any) => typeof c === 'string'
-        ? { name: clipText(c, 60), role: '', personality: '', motivation: '' }
-        : {
-            name: clipText(c?.name, 60),
-            role: clipText(c?.role, 80),
-            personality: clipText(c?.personality || c?.description, 240),
-            motivation: clipText(c?.motivation, 240),
-          })
-      .filter((c: any) => c.name)
-    const category = ['Story Chat', 'Visual Novel', 'Featured'].includes(plotSource.category) ? plotSource.category : 'Featured'
-    return {
-      draft: {
-        title: clipText(plotSource.title || idea.title || 'Untitled Story', 80),
-        description: clipText(plotSource.description || idea.logline || prompt, 600),
-        setting: clipText(plotSource.setting || idea.setting || '', 300),
-        about: clipText(plotSource.about || plotSource.backstory, 2400),
-        narrator: clipText(plotSource.narrator, 600),
-        openingLine: clipText(plotSource.openingLine, 400),
-        episode: clipText(plotSource.episode, 2400),
-        tags: Array.isArray(plotSource.tags)
-          ? plotSource.tags.map((t: any) => clipText(t, 30)).filter(Boolean).join(', ')
-          : clipText(plotSource.tags, 200),
-        category,
-        characters,
-      },
-    }
-  } catch (error: any) {
-    setResponseStatus(event, error.status || 502)
-    return { error: error.message }
-  }
-}
 
 export async function handleStoryArchitect(event: any) {
   try {
@@ -216,8 +82,12 @@ export async function handleStoryArchitect(event: any) {
       ? 3200
       : ACTION_MAX_TOKENS[action as keyof typeof ACTION_MAX_TOKENS] || 1500
     const requestedMaxTokens = Math.min(Math.max(Number(body.max_tokens) || defaultMax, 256), 6000)
+    // B6: context_size kecil tidak boleh menjatuhkan budget output di bawah
+    // minimum schema action. Tanpa lantai ini suggest selalu `length`.
+    const ACTION_FLOOR: Record<string, number> = { suggest: 1200, custom: 1200, review: 1500, bible: 3000, rewrite: 1500 }
+    const floorTokens = ACTION_FLOOR[action] || 1200
     const maxTokens = contextSize > 0
-      ? Math.max(64, Math.min(requestedMaxTokens, contextSize < 1024 ? Math.floor(contextSize * 0.35) : Math.floor(contextSize / 2)))
+      ? Math.max(floorTokens, Math.min(requestedMaxTokens, contextSize < 1024 ? Math.floor(contextSize * 0.35) : Math.floor(contextSize / 2)))
       : requestedMaxTokens
     const effectiveCount = maxTokens < 1200 ? Math.min(count, 2) : count
     const requestedTemperature = Number(body.temperature)
@@ -263,8 +133,14 @@ export async function handleStoryArchitect(event: any) {
 
       const result = await completeTextResult({ ...settings, maxTokens: currentMaxTokens }, architect.messages)
       if (!result.text) {
-        lastReason = result.error || (result.finishReason ? `finish_reason: ${result.finishReason}` : 'provider tidak mengirim konten')
-        if (result.finishReason === 'length' && attempt === 0) {
+        // Model reasoning yang menghabiskan budget untuk berpikir: text
+        // kosong tapi reasoning terisi. Pesan spesifik agar tidak terasa
+        // seperti "provider mati" (B3).
+        const reasoningOnly = Boolean(String((result as any).reasoningText || '').trim())
+        lastReason = reasoningOnly
+          ? 'model menghabiskan token untuk reasoning tanpa menghasilkan jawaban (naikkan max output/context atau pakai model non-reasoning)'
+          : (result.error || (result.finishReason ? `finish_reason: ${result.finishReason}` : 'provider tidak mengirim konten'))
+        if ((result.finishReason === 'length' || reasoningOnly) && attempt === 0) {
           const boosted = contextSize > 0
             ? Math.min(6000, Math.max(currentMaxTokens * 2, Math.floor(contextSize * 0.5)))
             : Math.min(6000, Math.max(currentMaxTokens * 2, currentMaxTokens + 1200))
@@ -278,7 +154,10 @@ export async function handleStoryArchitect(event: any) {
       lastText = result.text
       parsed = parseArchitectOutput(lastText, { stage, action, context, substage })
 
-      const truncated = result.finishReason === 'length' && attempt === 0 && (!parsed || parsed.recovered)
+      // B2: hasil recovery dari parser adalah data usable â€” jangan dibuang
+      // demi retry. Retry hanya bila parse benar-benar gagal (null).
+      // Stream terputus parsial (truncated) sama: bila recovered, pakai.
+      const truncated = result.finishReason === 'length' && attempt === 0 && !parsed
       if (!truncated) break
 
       const boosted = contextSize > 0

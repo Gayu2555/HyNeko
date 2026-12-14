@@ -338,6 +338,10 @@ const editId = computed(() => (route.query.id ? String(route.query.id) : ''))
 const docId = computed(() => editId.value || d.value.title.trim().toLowerCase().replace(/\s+/g, '-'))
 
 onMounted(async () => {
+  // Hasil wizard diarahkan ke tab Prompt (?tab=Prompt): quests deklaratif
+  // hanya bisa diisi di sana sebelum publish.
+  const requestedTab = String(route.query.tab || '')
+  if ((tabs as readonly string[]).includes(requestedTab)) tab.value = requestedTab as Tab
   loadLibrary()
   if (!editId.value) {
     loadEpisode(d.value.episode)

@@ -10,8 +10,6 @@ import type {
   OpeningResult,
   PromptOptions,
   SharedApiState,
-  StoryDraft,
-  StoryIdea,
   WorldStateView,
 } from './shared'
 import { DEFAULT_BLOCKS, MAX_HISTORY_MESSAGES } from './shared'
@@ -20,11 +18,10 @@ export interface StreamApi {
   generateOpening(context: any, signal?: AbortSignal): Promise<OpeningResult>
   summarizeChat(chatId: string, messages: { role: string; content: string }[], previousSummary?: string, signal?: AbortSignal): Promise<{ summary?: string; error?: string }>
   listModels(provider: string, customUrl: string, apiKey?: string): Promise<{ models: { id: string; name: string; provider?: string }[] }>
-  autoStory(payload: { stage: 'ideas' | 'draft'; prompt: string; idea?: StoryIdea; direction?: string }): Promise<{ ideas?: StoryIdea[]; draft?: StoryDraft; error?: string }>
   architect(payload: { action: 'suggest' | 'custom' | 'review' | 'bible' | 'rewrite'; stage?: string; substage?: string; context?: any; input?: string; count?: number }, signal?: AbortSignal): Promise<ArchitectResult>
   testProvider(provider: string, customUrl: string, model: string, apiKey?: string): Promise<{ ok: boolean; error?: string; text?: string }>
   saveApiKey(provider: string, apiKey: string, label?: string): Promise<{ provider: string; hint: string; label: string; updatedAt: number }>
-  listApiKeys(): Promise<{ provider: string; hint: string; label: string; updatedAt: number }[]>
+  listApiKeys(): Promise<{ provider: string; hint: string; label: string; updatedAt: number; decryptable?: boolean }[]>
   deleteApiKey(provider: string): Promise<{ provider: string }>
   worldPulse(chatId: string, history: { role: string; content: string }[], intensity: number): Promise<{ narration: string; compact: WorldStateView; source?: string }>
   worldUpdate(chatId: string, messages: { role: string; content: string }[]): Promise<{ ok: boolean; compact?: WorldStateView }>
@@ -88,23 +85,6 @@ export function createStreamApi(
       custom_url: customUrl,
       api_key: apiKey,
       use_saved_key: true,
-    })
-
-  const autoStory = (payload: {
-    stage: 'ideas' | 'draft'
-    prompt: string
-    idea?: StoryIdea
-    direction?: string
-  }) =>
-    api<{ ideas?: StoryIdea[]; draft?: StoryDraft; error?: string }>('/api/story/auto', {
-      ...payload,
-      model: opts.model,
-      provider: opts.provider,
-      custom_url: opts.customUrl,
-      api_key: opts.apiKey,
-      use_saved_key: true,
-      context_size: opts.contextSize,
-      max_tokens: payload.stage === 'ideas' ? 1400 : 2800,
     })
 
   const architect = (payload: {
@@ -342,7 +322,7 @@ export function createStreamApi(
   }
 
   return {
-    generateOpening, summarizeChat, listModels, autoStory, architect, testProvider,
+    generateOpening, summarizeChat, listModels, architect, testProvider,
     saveApiKey, listApiKeys, deleteApiKey, worldPulse, worldUpdate, generateStream,
   }
 }

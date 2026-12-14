@@ -9,6 +9,27 @@ import { STORY_STAGES, emptyStageData, normalizeBible, normalizeStageData } from
 import type { StoryIssue, StorySuggestion } from '~/composables/api/shared'
 
 export const STORAGE_KEY = 'yume_story_architect_v1'
+export const LEGACY_STORAGE_KEY = STORAGE_KEY
+
+// Draft wizard per-user: key menyertakan identitas profil aktif agar ganti
+// akun di browser yang sama tidak me-restore draft akun sebelumnya.
+// Identitas berasal dari profil lokal (`useProfile`); profil adalah doc
+// per-user di backend, jadi id/handle/nickname-nya stabil per akun.
+export function architectStorageKey(identity?: string) {
+    const id = String(identity || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 48)
+    return id ? `${STORAGE_KEY}:${id}` : STORAGE_KEY
+}
+
+let currentStorageKey = STORAGE_KEY
+
+export function setArchitectStorageIdentity(identity?: string) {
+    currentStorageKey = architectStorageKey(identity)
+    return currentStorageKey
+}
+
+export function getArchitectStorageKey() {
+    return currentStorageKey
+}
 
 export const SUGGESTION_IDS = (STORY_STAGES as any[]).filter((s: any) => s.suggests).map((s: any) => s.id as StageId)
 
@@ -87,7 +108,18 @@ export const restored = ref(false)
 export function hydrateArchitectDraft() {
   if (typeof localStorage === 'undefined') return
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    let raw = localStorage.getItem(currentStorageKey)
+    if (!raw && currentStorageKey !== LEGACY_STORAGE_KEY) {
+      // Migrasi sekali: draft lama (key global) dipindah ke key per-user
+      // pertama yang membuka wizard dengan identitas itu, lalu key lama
+      // dihapus agar tidak bocor ke akun lain.
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY)
+      if (legacy) {
+        try { localStorage.setItem(currentStorageKey, legacy) } catch { /* quota */ }
+        localStorage.removeItem(LEGACY_STORAGE_KEY)
+        raw = legacy
+      }
+    }
     if (!raw) return
     const saved = JSON.parse(raw)
     if (!saved || saved.version !== 1 || !saved.stages) return
@@ -128,7 +160,7 @@ export function persistArchitectDraft() {
   if (typeof localStorage === 'undefined') return
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* quota */ }
+    try { localStorage.setItem(currentStorageKey, JSON.stringify(state)) } catch { /* quota */ }
   }, 300)
 }
 
@@ -168,6 +200,22 @@ export function isFilled(id: string) {
   if (id === 'review') return Boolean(state.review)
   if (id === 'bible') return Boolean(state.bible)
   return stageState(id).skipped || dataFilled(id)
+}
+
+// Peringatan bible tipis: stage creation yang kosong atau dilewati tidak
+// menghalangi generate (keputusan desain: skip eksplisit), tetapi bible
+// hasil fallback lokal dari stage kosong bisa sangat tipis. Laporkan
+// stage mana yang kosong/dilewati agar pengguna tidak terkejut, tanpa
+// memblokir alur.
+export function thinBibleWarnings() {
+  const warnings: string[] = []
+  for (const stage of STORY_STAGES as any[]) {
+    if (!stage.suggests) continue
+    const entry = stageState(stage.id)
+    if (entry.skipped) warnings.push(`Stage "${stage.label || stage.id}" dilewati — bible akan tipis di bagian itu.`)
+    else if (!dataFilled(stage.id)) warnings.push(`Stage "${stage.label || stage.id}" masih kosong.`)
+  }
+  return warnings
 }
 
 export function touch(id: string, decision: StageState['decision'] = 'edited') {

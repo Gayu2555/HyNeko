@@ -26,8 +26,6 @@ export type {
   OpeningResult,
   PromptBlock,
   PromptOptions,
-  StoryDraft,
-  StoryIdea,
   StoryIssue,
   StorySuggestion,
   WorldStateView,

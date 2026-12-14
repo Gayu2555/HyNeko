@@ -10,16 +10,19 @@ import {
   STORAGE_KEY,
   clearPersistTimer,
   dataFilled,
+  getArchitectStorageKey,
   hydrateArchitectDraft,
   isFilled,
   makeDraft,
   makeStage,
   persistArchitectDraft,
   restored,
+  setArchitectStorageIdentity,
   setPath,
   stageIndex,
   stageState,
   state,
+  thinBibleWarnings,
   touch,
 } from '~/utils/story-architect-state'
 import type { ReviewState, StageId, StageState, StoryArchitectDraft } from '~/utils/story-architect-state'
@@ -36,6 +39,14 @@ let activeController: AbortController | null = null
 hydrateArchitectDraft()
 
 watch(state, () => { persistArchitectDraft() }, { deep: true })
+
+// Draft per-user: ikat key storage ke identitas profil aktif. Dipanggil
+// halaman wizard setelah profil dimuat; ganti akun lalu buka wizard akan
+// membaca key akun itu (dan memigrasi draft global lama bila ada).
+export function bindArchitectDraftIdentity(identity?: string) {
+  setArchitectStorageIdentity(identity)
+  hydrateArchitectDraft()
+}
 
 function setField(id: string, path: string, value: any) {
   const st = stageState(id)
@@ -142,13 +153,19 @@ function buildContext() {
 
 async function callArchitect(payload: any, label = ''): Promise<ArchitectResult | null> {
   const seq = ++requestSeq
+  const hadInFlight = Boolean(activeController)
   activeController?.abort()
+  if (hadInFlight) {
+    // Request lama yang dibatalkan oleh panggilan baru: beri tahu pengguna
+    // agar tidak terbaca sebagai timeout/hang senyap (B5).
+    notice.value = 'Request sebelumnya dibatalkan karena ada request baru.'
+  }
   const controller = new AbortController()
   activeController = controller
   loading.value = true
   busyLabel.value = label || 'AI sedang bekerja…'
   error.value = ''
-  notice.value = ''
+  if (!hadInFlight) notice.value = ''
   try {
     const { architect } = useApi()
     const result = await architect(payload, controller.signal)
@@ -158,7 +175,11 @@ async function callArchitect(payload: any, label = ''): Promise<ArchitectResult 
     else if (result?.contextCompacted) notice.value = 'Konteks diringkas otomatis agar muat di budget model. Detail asli tetap tersimpan di stage.'
     return result
   } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') return null
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      if (seq !== requestSeq) return null
+      // Abort oleh panggilan baru (bukan pengguna): sudah ada notice di atas.
+      return null
+    }
     if (seq !== requestSeq) return null
     error.value = e instanceof Error ? e.message : 'Gagal memanggil AI'
     return null
@@ -183,6 +204,12 @@ async function suggest(id: string, count = 3, substage = '') {
     count,
   }, `Menyusun saran ${id}…`)
   if (!result?.suggestions?.length) return false
+  // B7: semua saran tanpa payload = respons tidak usable. Jangan tampilkan
+  // kartu yang tidak bisa dipakai; minta regenerate dengan pesan jelas.
+  if (result.suggestions.every((s: any) => s.hasPayload === false)) {
+    error.value = 'AI mengembalikan saran tanpa detail data. Coba Regenerate atau tulis arahan custom.'
+    return false
+  }
   st.suggestions = result.suggestions
   st.dismissed = []
   st.acceptedId = ''
@@ -243,6 +270,8 @@ async function generateBible() {
   bibleStage.updatedAt = Date.now()
   bibleStage.decision = 'edited'
   state.currentStage = 'bible'
+  const thin = thinBibleWarnings()
+  if (thin.length) notice.value = `Story Bible dibuat, tetapi tipis: ${thin.join(' ')}`
   return true
 }
 
@@ -276,7 +305,10 @@ function generateBibleFallback() {
   bibleStage.updatedAt = Date.now()
   bibleStage.decision = 'edited'
   error.value = ''
-  notice.value = 'Story Bible disusun dari data lokal (fallback tanpa AI).'
+  const thin = thinBibleWarnings()
+  notice.value = thin.length
+    ? `Story Bible disusun dari data lokal, tetapi tipis: ${thin.join(' ')} Isi stage itu lalu generate ulang untuk bible yang lebih kaya.`
+    : 'Story Bible disusun dari data lokal (fallback tanpa AI).'
   return true
 }
 
@@ -358,7 +390,10 @@ function reset() {
   activeController?.abort()
   activeController = null
   clearPersistTimer()
-  if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY)
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(getArchitectStorageKey())
+    if (getArchitectStorageKey() !== STORAGE_KEY) localStorage.removeItem(STORAGE_KEY)
+  }
   Object.assign(state, makeDraft())
   restored.value = false
   error.value = ''
@@ -399,6 +434,7 @@ function isStale(id: string) {
 
 export function useStoryArchitect() {
   return {
+    bindArchitectDraftIdentity,
     state,
     restored,
     loading,

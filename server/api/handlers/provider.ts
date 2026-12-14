@@ -4,13 +4,35 @@ import { deleteApiKey, listApiKeys, saveApiKey } from '~~/packages/st-core/src/a
 import { completeText } from '../../utils/llm'
 import { httpError, safeUrl } from '../../utils/security'
 import { pinnedFetch } from '../../utils/pinned-fetch'
-import { currentUser, readJson, requireDb, resolveApiKey } from '../../utils/helpers'
+import { CLOUD_PROVIDERS, currentUser, readJson, requireDb, resolveApiKey } from '../../utils/helpers'
 
 export async function handleProviderTest(event: any) {
   try {
     const body = await readJson(event)
     const provider = String(body.provider || 'openai')
     const apiKey = await resolveApiKey(currentUser(event), provider, body.api_key || '', body.use_saved_key !== false)
+    // Tolak lebih awal dengan pesan spesifik: tanpa ini upstream membalas
+    // 401 "missing authorization" yang menyesatkan (seolah key/URL/model),
+    // padahal key tidak terbaca dari DB sama sekali (lihat log [api-keys]).
+    const customUrl = String(body.custom_url || '').trim()
+    if (!apiKey && !customUrl && CLOUD_PROVIDERS.includes(provider)) {
+      return { ok: false, error: `API key provider "${provider}" tidak terbaca dari DB (cek sesi login / secret server: YUME_SECRET) — atau ketik key lalu klik "Muat model router"` }
+    }
+    if (!apiKey && !customUrl && (provider === 'openai-compatible' || provider === 'router' || provider === 'anthropic-compatible')) {
+      return { ok: false, error: `API key provider "${provider}" kosong dan Custom URL belum diisi — isi keduanya, atau simpan key di bagian BYOK` }
+    }
+    // Router/proxy publik (non-localhost) tanpa key pasti 401 di upstream dan
+    // pesannya menyesatkan. LM Studio/vLLM lokal tanpa key tetap boleh.
+    if (!apiKey && customUrl && (provider === 'openai-compatible' || provider === 'router' || provider === 'anthropic-compatible')) {
+      let isLocal = false
+      try {
+        const host = new URL(customUrl).hostname.toLowerCase()
+        isLocal = ['localhost', '127.0.0.1', '::1'].includes(host) || host.endsWith('.local')
+      } catch { /* URL tidak valid: biar upstream yang menolak dengan jelas */ }
+      if (!isLocal) {
+        return { ok: false, error: `API key provider "${provider}" tidak terbaca dari DB (cek sesi login / secret server: YUME_SECRET) — atau ketik key lalu klik "Muat model router"` }
+      }
+    }
     const text = await completeText({
       provider,
       customUrl: String(body.custom_url || ''),

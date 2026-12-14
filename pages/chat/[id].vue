@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: ['auth'], auth: true })
-import { ChevronLeft, Menu, ImagePlus, Siren, Pencil, Wand2, RotateCcw, Asterisk, Play, Settings, Trash2, Clock } from 'lucide-vue-next'
+import { ChevronLeft, Menu, ImagePlus, Siren, Pencil, Wand2, RotateCcw, Asterisk, Play, Settings, Trash2, Clock, Bookmark } from 'lucide-vue-next'
 import type { ChatMessage } from '~/utils/types'
 import { useApi, stripReasoningText } from '~/composables/useApi'
 import { parseEpisode, sourcebooksForDoc } from '~/composables/usePlotStory'
@@ -126,7 +126,9 @@ async function saveChat(cid: string, msgs: ChatMessage[]) {
 }
 
 async function pulseWorld() {
-  if (loading.value || pulsing.value || document.hidden) return
+  // E5: pulse tidak boleh menyela percakapan yang sedang aktif. Narasi
+  // narrator yang muncul di tengah dialog terbaca sebagai giliran asing.
+  if (loading.value || pulsing.value || document.hidden || draft.value.trim()) return
   pulsing.value = true
   try {
     const history = messages.value
@@ -138,10 +140,10 @@ async function pulseWorld() {
       }))
     const res = await worldPulse(id, history, opts.directorIntensity)
     if (!res?.narration) return
-    messages.value.push({ id: Date.now(), role: 'narration', text: res.narration })
+    // Narasi pulse TIDAK dipush sebagai bubble permanen di tengah dialog
+    // dan TIDAK disimpan ke chat: ia hanya memperbarui state dunia. Bubble
+    // yang muncul di tengah percakapan aktif terbaca sebagai giliran asing.
     if (res.compact) worldState.value = res.compact
-    scrollBottom()
-    await saveChat(id, messages.value)
   } catch { /* banner global menangani */ } finally {
     pulsing.value = false
   }
@@ -743,9 +745,13 @@ async function applyDocContext(doc: any) {
   // kumpulan lore/cast/roleplay instructions, bukan kartu karakter.
   const description = character?.description || charInfo || doc?.description || ''
   if (description) opts.charDescription = String(description)
-  // `narrator` adalah info POV ("orang pertama, sudut pandang terbatas"),
-  // bukan lokasi adegan. Pakai setting supaya model tidak salah paham peran.
-  const scenario = [doc?.setting, doc?.openingLine].filter(Boolean).join('\n')
+  // `narrator` adalah info POV gaya ("orang pertama, sudut pandang terbatas"),
+  // bukan lokasi adegan. Tetap kirim sebagai keterangan POV singkat di depan
+  // scenario; lokasi adegan tetap dari setting/openingLine. Plot bible lengkap
+  // (about/storyBible) disuntikkan server di handler prompt — bukan dari sini.
+  const pov = String(doc?.narrator || '').trim().slice(0, 200)
+  const scenarioParts = [pov ? `POV: ${pov}` : '', doc?.setting, doc?.openingLine].filter(Boolean)
+  const scenario = scenarioParts.join('\n')
   if (scenario) opts.scenario = String(scenario)
   if (doc?.systemPrompt) opts.systemPrompt = String(doc.systemPrompt)
   if (doc?.title && !chatTitle.value) chatTitle.value = String(doc.title)
@@ -799,8 +805,9 @@ async function applyDocContext(doc: any) {
 
 onMounted(async () => {
   scrollBottom()
-  opts.charDescription = ''
-  opts.scenario = ''
+  // JANGAN kosongkan di sini: applyDocContext (di bawah) mengisi ulang dari
+  // dokumen plot. Mengosongkan sebelum fetch selesai membuat deskripsi/
+  // scenario kosong berkedip dan, bila fetch gagal, permanen kosong.
   await connect()
   const persona = await loadProfile().catch(() => null)
   if (persona?.nickname) opts.userName = persona.nickname

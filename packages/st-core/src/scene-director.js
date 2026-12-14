@@ -118,6 +118,7 @@ export function directScene(input = {}) {
         showWorldSystems && world.consequences.length ? `Consequences: ${world.consequences.join('; ')}` : '',
         'The scene is already in progress. Treat current positions and completed actions as established facts; do not replay them.',
         'Stay inside the established scene and cast. Do not invent new factions, quests, named characters, or conflicts. Only use entities listed in this world state or already established in the conversation.',
+        'Facts in the Opening Facts block and in recent messages are locked: do not contradict them later (a pushed motor stays pushed quietly; a door described as not fully closed stays that way until the story moves it). Track simple references correctly (e.g. "dari jam 1an" after "baru pulang?" means she has just returned, not just left). Answer what was actually asked; never invent a question the other character did not ask, and never send a character toward a place the opening facts mark as hidden or off-limits.',
     ].filter(Boolean).join('\n');
 
     const sceneText = [

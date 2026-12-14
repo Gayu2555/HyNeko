@@ -10,7 +10,7 @@ import { formatInstruct } from './instruct.js';
 import { renderPromptManager, renderPromptManagerParts } from './prompt-manager.js';
 import { countMessages, fitHistory, resolveBudget } from './context-manager.js';
 
-const LANGUAGE_RULE = 'Write in the same language as the user\'s latest message. If the user writes Indonesian, write in Indonesian. Write plain, concrete prose; never output word chains, cryptic fragments, or untranslated filler.';
+const LANGUAGE_RULE = 'Write the ENTIRE reply in the same language as the user\'s latest message. If that message is Indonesian, write fully in Indonesian — narration, dialogue, and actions included; no English words or code-switching anywhere. Write plain, concrete, grammatically complete prose; never output word chains, cryptic fragments, untranslated filler, or a reply that ends mid-sentence.';
 
 /**
  * @typedef {Object} CharacterCard
@@ -167,16 +167,29 @@ export function buildChatPrompt(input = {}) {
         worldStateText = '',
         sceneText = '',
         npcDossiers = '',
+        plotBible = '',
+        openingFacts = '',
     } = input;
 
     const macroCtx = { char: character.name, ...macros };
     const resolved = resolveBudget({ contextSize, maxTokens });
 
     // Section dinamis dibatasi; dunia yang membengkak tidak boleh mengusir
-    // history percakapan asli dari context window.
+    // history percakapan asli dari context window. Pada context kecil, cap
+    // bible/facts diperkecil adaptif agar base tidak menelan seluruh budget.
+    const ctxSize = resolved.contextSize > 0 ? resolved.contextSize : 0;
+    const bibleCap = ctxSize > 0 && ctxSize < 8192 ? 1200 : 2000;
+    const factsCap = ctxSize > 0 && ctxSize < 8192 ? 800 : 1200;
     const worldStateCapped = capText(worldStateText, 1800);
     const sceneCapped = capText(sceneText, 1200);
     const npcDossiersCapped = capText(npcDossiers, 2200);
+    // Plot/World Bible (about + storyBible prosa): cap terpisah agar tidak
+    // mengusir history percakapan asli dari context window.
+    const plotBibleCapped = capText(plotBible, bibleCap);
+    // Fakta adegan pembuka (narasi episode/firstMessage asli, BUKAN pulse):
+    // sudah terjadi sebelum dialog dimulai dan tidak boleh dikontradiksikan
+    // baris per baris berikutnya.
+    const openingFactsCapped = capText(openingFacts, factsCap);
 
     // Teks untuk pemindaian world info dinamis.
     const lastUser = [...chatHistory].reverse().find((m) => m.role === 'user');
@@ -188,6 +201,8 @@ export function buildChatPrompt(input = {}) {
     expandHistoryContent(lastUser?.content || '', macroCtx),
     ex(character.description, macroCtx),
     ex(character.scenario, macroCtx),
+    ex(plotBibleCapped, macroCtx),
+    ex(openingFactsCapped, macroCtx),
     ex(sceneCapped, macroCtx),
     ex(worldStateText, macroCtx),
     ex(npcDossiers, macroCtx),
@@ -266,6 +281,8 @@ export function buildChatPrompt(input = {}) {
         persona: personaDescription,
         glossary,
         characterDescription: charPartsRaw.join('\n'),
+        plotBible: plotBibleCapped,
+        openingFacts: openingFactsCapped,
         worldState: worldStateCapped,
         scene: sceneCapped,
         npcDossiers: npcDossiersCapped,
@@ -299,6 +316,8 @@ export function buildChatPrompt(input = {}) {
         push('persona', 'Persona', personaDescription ? `Persona: ${ex(personaDescription, macroCtx)}` : '');
         push('glossary', 'Glossary', glossary ? `Glossary (use these terms exactly and consistently; never invent synonyms):\n${ex(glossary, macroCtx)}` : '');
         if (charParts.length) push('character', 'Character', charParts.join('\n'));
+        push('plotbible', 'Plot / World Bible', plotBibleCapped);
+        push('openingfacts', 'Opening Facts', openingFactsCapped);
         push('world', 'World State', worldStateCapped);
         push('scene', 'Scene', sceneCapped);
         push('npcs', 'NPCs', npcDossiersCapped);

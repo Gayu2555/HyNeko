@@ -1,11 +1,55 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deleteDoc, getDoc, listDocs, saveDoc } from './store.js';
 // Satu normalisasi provider kanonik (alias + validasi) — tidak ada peta kedua.
 import { normalizeProviderKey } from './providers.js';
 
-const SECRET_FILE = path.resolve(process.cwd(), '.yume-secret');
+// Secret file diikat ke root aplikasi, BUKAN process.cwd(): cwd berubah
+// tergantung cara server diluncurkan (nuxt dev / hasil build / Tauri), dan
+// secret berbeda diam-diam membuat semua BYOK tersimpan tidak terbaca (401
+// "missing authorization" dari upstream, padahal key benar).
+// Resolusi: cari .yume-secret yang SUDAH ADA di (1) ancestor folder modul
+// sampai root aplikasi (folder berisi package.json), (2) cwd dan ancestor-nya.
+// Bila tidak ada di mana pun, tulis ke root aplikasi. Tanpa ini, server yang
+// dijalankan dari cwd lain (atau dari build .output) membaca file kosong di
+// tempat salah dan membuat secret baru — BYOK lama langsung yatim.
+function ancestorDirs(startDir, maxLevels = 8) {
+    const dirs = [];
+    let dir = startDir;
+    for (let i = 0; i < maxLevels; i += 1) {
+        dirs.push(dir);
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+    }
+    return dirs;
+}
+
+function appRootDir() {
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+    for (const dir of ancestorDirs(moduleDir)) {
+        if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+    }
+    return process.cwd();
+}
+
+function resolveSecretFile() {
+    if (process.env.YUME_SECRET_FILE) return path.resolve(process.env.YUME_SECRET_FILE);
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+        ...ancestorDirs(moduleDir).map((dir) => path.join(dir, '.yume-secret')),
+        path.join(process.cwd(), '.yume-secret'),
+        ...ancestorDirs(process.cwd()).map((dir) => path.join(dir, '.yume-secret')),
+    ];
+    for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) return candidate;
+    }
+    return path.join(appRootDir(), '.yume-secret');
+}
+
+const SECRET_FILE = resolveSecretFile();
 
 function normalizeProvider(provider) {
     return normalizeProviderKey(provider);
@@ -118,11 +162,27 @@ export async function saveApiKey(user, provider, apiKey, label = '') {
 export async function getApiKey(user, provider) {
     const providerId = normalizeProvider(provider);
     const data = await getDoc(user || 'default', 'api_key', providerId);
-    if (!data?.ciphertext || !data?.iv || !data?.tag) return '';
+    if (!data?.ciphertext || !data?.iv || !data?.tag) {
+        console.warn(`[api-keys] key ${providerId} tidak ditemukan untuk user ${user || 'default'} (belum disimpan / user berbeda)`);
+        return '';
+    }
     try {
         return decryptSecret(data);
-    } catch {
+    } catch (error) {
+        // JANGAN kembalikan key; cukup alasan kegagalan agar operator tahu
+        // ini secret mismatch, bukan "key salah" di sisi pengguna.
+        console.error(`[api-keys] dekripsi key ${providerId} untuk user ${user || 'default'} gagal: ${error?.message || error} (secret mismatch? cek YUME_SECRET/YUME_PREVIOUS_SECRET dan cwd server)`);
         return '';
+    }
+}
+
+function isDecryptable(data) {
+    if (!data?.ciphertext || !data?.iv || !data?.tag) return false;
+    try {
+        decryptSecret(data);
+        return true;
+    } catch {
+        return false;
     }
 }
 
@@ -138,6 +198,9 @@ export async function listApiKeys(user) {
                 hint: doc.hint,
                 label: doc.label || '',
                 updatedAt: doc.updatedAt || 0,
+                // UI memakai ini agar tidak menampilkan hijau untuk key yang
+                // ciphertext-nya tidak bisa didekripsi secret saat ini.
+                decryptable: isDecryptable(doc),
             };
         })
         .filter(Boolean);

@@ -15,7 +15,7 @@ const props = withDefaults(defineProps<{
 const { base, apiToken, opts, persist, listModels, testProvider, saveApiKey, listApiKeys, deleteApiKey } = useApi()
 const { show } = useToast()
 
-const savedKeys = ref<{ provider: string; hint: string; label: string; updatedAt: number }[]>([])
+const savedKeys = ref<{ provider: string; hint: string; label: string; updatedAt: number; decryptable?: boolean }[]>([])
 const savedKey = computed(() => savedKeys.value.find((entry) => entry.provider === opts.provider) || null)
 const apiKeyInput = ref('')
 
@@ -130,7 +130,10 @@ async function saveSettings() {
   connectionState.value = 'testing'
   connectionMessage.value = 'Menyimpan & menguji koneksi...'
   try {
-    const result = await testProvider(opts.provider, opts.customUrl, opts.model, opts.apiKey)
+    // Fallback ke key yang sedang diketik: di panel penuh opts.apiKey selalu
+    // kosong (field sesi), dan test tanpa fallback bergantung penuh pada
+    // dekripsi DB — sumber 401 "missing authorization" semu.
+    const result = await testProvider(opts.provider, opts.customUrl, opts.model, opts.apiKey || apiKeyInput.value)
     if (result.ok) {
       connectionState.value = 'connected'
       connectionMessage.value = `Terhubung · ${result.text || 'OK'}`
@@ -272,11 +275,13 @@ onMounted(refreshKeys)
       <p class="text-sm font-bold">API Key (BYOK)</p>
       <p class="text-[11px] text-muted">Disimpan terenkripsi di database. Hanya hint yang ditampilkan.</p>
       <input v-model="apiKeyInput" type="password" autocomplete="off" placeholder="Masukkan API key" class="w-full rounded-lg border border-line bg-panel px-3 py-2 text-sm outline-none" />
-      <input v-if="!isFull" v-model="opts.apiKey" type="password" autocomplete="off" placeholder="Atau pakai sekali untuk sesi ini (tidak disimpan)" class="w-full rounded-lg border border-line bg-panel px-2 py-1.5 text-xs outline-none" />
+      <input v-model="opts.apiKey" type="password" autocomplete="off" placeholder="Atau pakai sekali untuk sesi ini (tidak disimpan)" class="w-full rounded-lg border border-line bg-panel px-2 py-1.5 text-xs outline-none" />
       <div class="flex flex-wrap items-center gap-2 text-xs">
         <button type="button" class="rounded-lg bg-brand px-3 py-2 font-bold" @click="saveKey">Simpan ke DB</button>
         <button v-if="savedKey" type="button" class="rounded-lg border border-line px-3 py-2 text-red-300" @click="removeKey">Hapus key</button>
-        <span v-if="savedKey" class="text-emerald-400">Tersimpan: {{ savedKey.hint }}</span>
+        <span v-if="savedKey && savedKey.decryptable === true" class="text-emerald-400">Tersimpan: {{ savedKey.hint }}</span>
+        <span v-else-if="savedKey && savedKey.decryptable === false" class="text-red-300">Tersimpan tapi TIDAK terbaca: {{ savedKey.hint }} — secret server tidak cocok, simpan ulang key-nya</span>
+        <span v-else-if="savedKey" class="text-muted">Tersimpan: {{ savedKey.hint }} (status baca belum diketahui)</span>
         <span v-else class="text-muted">Belum ada key tersimpan untuk provider ini</span>
       </div>
     </section>

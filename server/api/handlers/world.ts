@@ -117,9 +117,10 @@ export async function handleWorldPulse(event: any) {
       .toLowerCase()
     const presentMentioned = (compact.present || []).some((npc: any) =>
       mentionsName(recentText, npc?.name))
-    // Dunia tetap berjalan selama ada plot/cast/konflik yang jelas. Tanpa
-    // konflik, narrator diminta memberi beat ambient, bukan drama baru.
-    const hasGroundedScene = Boolean(conflict || compact.quest || presentMentioned || plotDoc || (compact.present || []).length)
+    // Dunia hanya berjalan bila ada konflik berjalan, quest, atau NPC yang
+    // benar-benar hadir/disebut. plotDoc saja tidak cukup: tanpa itu pulse
+    // menembak upstream tiap interval untuk sesi berplot tanpa konflik.
+    const hasGroundedScene = Boolean(conflict || compact.quest || presentMentioned || (compact.present || []).length)
 
     const persistWorld = () => persistWorldState(user, sessionKey, directed.world, directed.npcs)
 

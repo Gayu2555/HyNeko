@@ -12,14 +12,39 @@ export function getCast(plot) {
     return null;
 }
 
+function foldLocationText(value) {
+    return String(value || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .replace(/\s+/g, ' ');
+}
+
 export function findScenePlan(cast, location) {
-    const loc = String(location || '').trim().toLowerCase();
+    const loc = foldLocationText(normalizeLocation(location) || location);
     if (!loc) return null;
+    const locTokens = new Set(loc.split(' ').filter((token) => token.length >= 3));
+    if (!locTokens.size) return null;
     return (cast?.scenes || []).find((scene) => {
         const labels = [scene.location, scene.title]
-            .map((value) => String(value || '').trim().toLowerCase())
+            .map((value) => foldLocationText(value))
             .filter(Boolean);
-        return labels.some((label) => label === loc || loc.includes(label) || label.includes(loc));
+        return labels.some((label) => {
+            if (label === loc) return true;
+            // Fuzzy aman berbasis token utuh, bukan substring bebas:
+            // - semua token label ada di lokasi: label spesifik yang
+            //   disebut di dalam setting panjang tetap cocok;
+            // - semua token lokasi (>=2 token bermakna) ada di label:
+            //   setting pendek yang menyebut lokasi secara utuh tetap
+            //   cocok, tetapi satu kata generik ("rumah") tidak cukup
+            //   untuk mengaktifkan label multi-kata yang spesifik.
+            const labelTokens = label.split(' ').filter((token) => token.length >= 3);
+            if (!labelTokens.length) return false;
+            if (labelTokens.every((token) => locTokens.has(token))) return true;
+            const locTokenList = [...locTokens];
+            return locTokenList.length >= 2 && locTokenList.every((token) => labelTokens.includes(token));
+        });
     }) || null;
 }
 

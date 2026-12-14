@@ -16,7 +16,7 @@ export interface DocsApi {
   loadChatMeta(id: string): Promise<{ title?: string; summary?: string; summaryUpto?: number }>
   saveChatTitle(id: string, title: string): Promise<any>
   loadChatTitle(id: string): Promise<{ title?: string; summary?: string; summaryUpto?: number }>
-  listChatsMeta(): Promise<{ id: string; title: string }[]>
+  listChatsMeta(): Promise<{ id: string; title: string; preview?: string; coverClass?: string; coverImage?: string; avatar?: string }[]>
   cleanupChatsWithoutPlot(): Promise<any>
   saveDoc(type: string, id: string, data: any, expectedUpdatedAt?: number): Promise<{ ok: boolean; updatedAt?: number }>
   loadDoc(type: string, id: string): Promise<any>
@@ -62,7 +62,7 @@ export function createDocsApi(client: ApiClient, bumpChatRevision: () => void): 
   }
   const loadChatTitle = loadChatMeta
   const listChatsMeta = () =>
-    api<{ id: string; title: string }[]>('/api/doc/list-chats', {})
+    api<{ id: string; title: string; preview?: string; coverClass?: string; coverImage?: string; avatar?: string }[]>('/api/doc/list-chats', {})
   const cleanupChatsWithoutPlot = async () => {
     const result = await api<{ deleted: number }>('/api/doc/cleanup-chats', {})
     bumpChatRevision()

@@ -65,28 +65,6 @@ export interface WorldStateView {
   present: { name: string; role: string; personality: string }[]
 }
 
-export interface StoryIdea {
-  title: string
-  logline: string
-  tone: string
-  setting: string
-  hook: string
-  characters: string[]
-}
-
-export interface StoryDraft {
-  title: string
-  description: string
-  setting: string
-  about: string
-  narrator: string
-  openingLine: string
-  episode: string
-  tags: string
-  category: 'Featured' | 'Story Chat' | 'Visual Novel'
-  characters: { name: string; role: string; personality: string; motivation: string }[]
-}
-
 export interface StorySuggestion {
   id: string
   title: string

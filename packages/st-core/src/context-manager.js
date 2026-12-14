@@ -115,19 +115,27 @@ export function resolveBudget(input = {}) {
     // Dulu: dua pesan terakhir dipaksa masuk walaupun meledakkan budget.
     // Sekarang: pesan yang sendirian sudah melewati sisa budget dilewati
     // (dropped), bukan dipaksa; pesan berukuran wajar tetap diambil.
-    const picked = [];
+    // E3: PIN pesan pembuka (beberapa pesan pertama) — fakta adegan awal
+    // tidak boleh terbuang hanya karena dialog menumpuk. Yang dibuang dari
+    // tengah, bukan dari kepala. Pin dicadangkan minimumnya agar tidak
+    // kalah dari pesan terakhir pada context kecil: pin diambil dulu
+    // selama totalnya <= available, dan bila satu pin saja tidak muat,
+    // ia tetap dilewati (budget tidak pernah dilanggar).
+    const PIN_COUNT = 4;
+    const pickedIndices = new Set();
     let used = 0;
-    for (let index = items.length - 1; index >= 0; index--) {
+    const tryPick = (index) => {
+        if (pickedIndices.has(index)) return;
         const tokens = Math.round(countMessage(items[index]) * factor);
-
-        if (used + tokens > available) {
-            continue;
-        }
-
-        picked.push(items[index]);
+        if (used + tokens > available) return;
+        pickedIndices.add(index);
         used += tokens;
-    }
-    picked.reverse();
+    };
+
+    for (let index = 0; index < Math.min(PIN_COUNT, items.length); index++) tryPick(index);
+    for (let index = items.length - 1; index >= 0; index--) tryPick(index);
+
+    const picked = [...pickedIndices].sort((a, b) => a - b).map((index) => items[index]);
 
     return { messages: picked, used, dropped: items.length - picked.length };
  }
