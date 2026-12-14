@@ -1023,13 +1023,13 @@ onMounted(async () => {
           <button class="grid h-9 w-9 place-items-center rounded-full border border-line" aria-label="Regenerate" :disabled="loading" @click="regenerate"><RotateCcw :size="16" /></button>
         </div>
       </div>
-      <div class="mx-3 mb-3 flex items-center gap-2 rounded-full bg-panel p-1.5">
+      <div class="relative z-20 mx-3 mb-3 flex items-center gap-2 rounded-full bg-panel p-1.5">
         <input ref="inputEl" v-model="draft" type="text" placeholder="Enter text" class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" @keydown.enter="send" />
         <IconMenu
           trigger
           drop="up"
           label="Macros"
-          button-class="text-muted"
+          button-class="shrink-0 p-1.5 text-muted"
           :items="macros.map((m) => ({ label: m.label, onSelect: () => insertAtCursor(m.text) }))"
         >
           <template #trigger><Asterisk :size="18" /></template>

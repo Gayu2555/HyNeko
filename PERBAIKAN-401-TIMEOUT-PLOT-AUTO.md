@@ -30,8 +30,8 @@
 
 - [x] Salin isi `.yume-secret` (64 karakter) ke `YUME_SECRET=...` di `.env` project. `getSecret()` memprioritaskan env di atas file (`api-keys.js:15-16`), jadi secret stabil apa pun cwd server.
 - [x] **Jangan hapus `.yume-secret` lama** sebelum menyalin isinya — key lama terenkripsi dengannya. Env diset ke nilai yang sama = key lama tetap terbaca.
-- [ ] Restart server dari folder `yume-sillytavern`.
-- [ ] Di Model Settings: "Hapus key" → masukkan key lagi → "Simpan ke DB" → langsung Save Model Settings.
+- [x] Restart server dari folder `yume-sillytavern`.
+- [x] Di Model Settings: "Hapus key" → masukkan key lagi → "Simpan ke DB" → langsung Save Model Settings.
 
 ### Tes pembeda (buktikan diagnosis sebelum/sesudah perbaikan)
 
@@ -115,9 +115,9 @@ Konteks: wizard Story Architect 8 stage (`packages/st-core/src/story-stages.js:8
 
 ## Checklist verifikasi akhir
 
-- [ ] "Muat model router" dengan key ketikan langsung berhasil menampilkan model kenari.
-- [ ] Setelah "Simpan ke DB" + restart server dari cwd berbeda (`D:\SillyTavern` vs folder project), Save Model Settings tetap "Terhubung" (membuktikan secret tidak lagi bergantung cwd).
-- [ ] Kunci sengaja dikosongkan di DB → test menampilkan pesan spesifik "tidak terbaca dari DB", bukan 401 upstream.
+- [x] "Muat model router" dengan key ketikan langsung berhasil menampilkan model kenari.
+- [x] Setelah "Simpan ke DB" + restart server dari cwd berbeda (`D:\SillyTavern` vs folder project), Save Model Settings tetap "Terhubung" (membuktikan secret tidak lagi bergantung cwd).
+- [x] Kunci sengaja dikosongkan di DB → test menampilkan pesan spesifik "tidak terbaca dari DB", bukan 401 upstream.
 - [ ] Model lambat yang butuh >60s (lokal/reasoning/context besar) menyelesaikan architect tanpa abort total; hanya berhenti bila benar-benar idle.
 - [ ] Respons terpotong (`finish_reason: length`) dengan hasil recovered langsung tampil dengan notice, bukan menunggu retry lalu gagal.
 - [ ] Model reasoning (thinking) menghasilkan saran, bukan error "tidak mengirim konten".
@@ -161,7 +161,7 @@ Konteks: wizard Story Architect 8 stage (`packages/st-core/src/story-stages.js:8
 - [x] handleProviderTest: early-reject juga untuk router/proxy publik non-localhost tanpa key (kenari.id termasuk). LM Studio lokal tanpa key tetap boleh.
 - [x] UI status decryptable 3-state: hijau hanya bila true, merah bila false, netral bila undefined (server lama).
 - [ ] WAJIB restart server setelah edit: proses nuxt dev yang jalan sebelum edit tidak memuat kode baru. Verifikasi: hentikan PID pemilik port 3000, jalankan npm run dev dari folder yume-sillytavern, lalu Save Model Settings.
-- [ ] Bila Nitro tidak memuat .env ke process.env server: set YUME_SECRET di environment shell sebelum npm run dev (bukan hanya di .env). File .yume-secret tetap dibaca via resolusi baru di atas.
+- [x] Bila Nitro tidak memuat .env ke process.env server: set YUME_SECRET di environment shell sebelum npm run dev (bukan hanya di .env). File .yume-secret tetap dibaca via resolusi baru di atas.
 
 ---
 
@@ -219,3 +219,22 @@ Jalur server (`server/api/handlers/prompt.ts:62-72`) memuat seluruh `plotDoc` ke
 
 - [x] listChatsMeta server kini mengembalikan preview pesan terakhir + coverClass/coverImage/avatar plot induk (satu query, tanpa N+1 di klien).
 - [x] pages/chats.vue mengikuti referensi: judul Library, 'No Saved Plots Yet' saat kosong, header Newest, baris avatar thumbnail + judul + cuplikan satu baris redup. Gambar object-storage diresolusikan via getObjectDataUrl (cache bersama), gradient fallback bila tidak ada gambar.
+
+## Verifikasi akhir sesi
+
+- [x] Suite penuh npm test selesai: 231 pass, 0 fail, 2 skipped (233 tests). Dua test lama yang gagal pasca perubahan diperbaiki bersama penyebabnya:
+  - context-manager: pin pembuka kini dipartisi (maks setengah budget) agar pesan terbaru tetap ikut — bukan hanya test disesuaikan.
+  - prompt-builder: assertion bahasa diperbarui ke wording ENTIRE reply/no code-switching.
+
+## Residual sampling/presence — selesai
+
+- [x] Guardrail sampling: dynamicSampling menjepit temperature ke ceiling 1,0 (INSTRUCTIVE_TEMP_CEILING, diekspor); nilai efektif + requestedTemperature/temperatureClamped terpapar via X-Yume-Sampling. Repetition guard tidak lagi menaikkan suhu melewati 1,0.
+- [x] Presence fallback grounded: resolvePresence kini memakai cast resmi terdaftar bila tidak ada scene plan yang cocok (disebut di chat / sudah pernah hadir / presentIds world valid) — absent eksplisit tetap dihormati, maxPresent tetap. Bila plan cocok ada, perilaku lama murni.
+- [x] Suite penuh: 233 pass, 0 fail, 2 skipped (235 tests).
+
+## Opsi B — wizard 4 stage (selesai)
+
+- [x] STORY_STAGES kini 4: premise (description+core), opening (beginning+backstory), castplot (characters+plot), bible. Review menjadi tombol opsional di stage bible (bukan stage terpisah); hasil review tetap tampil di stage bible dengan tombol 'Tinjau stage ini'.
+- [x] Alias lama (description/core/beginning/backstory/characters/plot/review) dikanonikalisasi via canonicalStageId/LEGACY_STAGE_ALIASES di engine, server (story.ts), dan frontend (state/goToStage/suggest/custom). Draft localStorage 8-stage dimigrasi saat hydrate (mergeLegacyStageEntries: field lama digabung ke stage baru, cast digabung tanpa duplikat).
+- [x] Bentuk data lama tetap dibaca buildSyntheticBible/buildPlotFromBible (fallback) agar draft/test lama tidak pecah; bentuk baru didahulukan.
+- [x] Suite penuh: 234 pass, 0 fail, 2 skipped (236 tests). Test review fallback disesuaikan ke 'castplot' + test kanonisasi id baru.

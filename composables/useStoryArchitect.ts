@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue'
 // @ts-ignore - pure JS metadata shared with the server engine
-import { STORY_STAGES, buildPlotFromBible, buildSyntheticBible, emptyStageData, mergeStageData, normalizeStageData, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/index.js'
+import { STORY_STAGES, buildPlotFromBible, buildSyntheticBible, canonicalStageId, emptyStageData, mergeStageData, normalizeStageData, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/index.js'
 import { removeCastCharacter } from '~~/packages/st-core/src/index.js'
 import { composePersona, useProfile } from './useApp'
 import type { ArchitectResult, StoryIssue, StorySuggestion } from './useApi'
@@ -69,15 +69,15 @@ function applySuggestion(id: string, suggestion: StorySuggestion, mode: StageSta
 
 function addSuggestionToCast(suggestion: StorySuggestion) {
   if (suggestion.hasPayload === false) return false
-  const incoming: any = normalizeStageData('characters', suggestion.payload)
-  const st = stageState('characters')
+  const incoming: any = normalizeStageData('castplot', suggestion.payload)
+  const st = stageState('castplot')
   const before = JSON.stringify(st.data)
-  st.data = mergeStageData('characters', st.data, incoming)
+  st.data = mergeStageData('castplot', st.data, incoming)
   const changed = JSON.stringify(st.data) !== before
   st.acceptedId = suggestion.id
   st.skipped = false
   st.notes = suggestion.description || ''
-  touch('characters', 'accepted')
+  touch('castplot', 'accepted')
   return changed
 }
 
@@ -122,18 +122,18 @@ function clearSkip(id: string) {
 function buildContext() {
   const stages = state.stages
   const context: any = {}
-  if (dataFilled('description')) context.description = stages.description.data
-  if (dataFilled('core')) context.core = stages.core.data
-  if (dataFilled('beginning')) context.beginning = stages.beginning.data
-  if (dataFilled('backstory')) {
-    context.worldBackground = stages.backstory.data.world
-    context.storyBackstory = stages.backstory.data.story
+  if (dataFilled('premise')) context.premise = stages.premise.data
+  if (dataFilled('opening')) {
+    context.opening = stages.opening.data
+    context.worldBackground = stages.opening.data.world
+    context.storyBackstory = stages.opening.data.story
   }
-  if (dataFilled('characters')) {
-    context.cast = stages.characters.data
-    context.characters = stages.characters.data.characters
+  if (dataFilled('castplot')) {
+    context.castplot = stages.castplot.data
+    context.cast = stages.castplot.data
+    context.characters = stages.castplot.data.characters
+    context.plotSetup = stages.castplot.data.plotSetup
   }
-  if (dataFilled('plot')) context.plotSetup = stages.plot.data
   const profile = useProfile().value
   const userPersona = composePersona(profile)
   if (userPersona) context.userPersona = userPersona
@@ -193,16 +193,17 @@ async function callArchitect(payload: any, label = ''): Promise<ArchitectResult 
 }
 
 async function suggest(id: string, count = 3, substage = '') {
-  const st = stageState(id)
-  retryAction.value = () => suggest(id, count, substage)
+  const canonical = canonicalStageId(id)
+  const st = stageState(canonical)
+  retryAction.value = () => suggest(canonical, count, substage)
   const result = await callArchitect({
     action: 'suggest',
-    stage: id,
-    substage: id === 'characters' ? (CAST_SUBSTAGE[substage] || 'ensemble') : undefined,
+    stage: canonical,
+    substage: canonical === 'castplot' ? (CAST_SUBSTAGE[substage] || 'ensemble') : undefined,
     context: buildContext(),
     input: st.custom,
     count,
-  }, `Menyusun saran ${id}…`)
+  }, `Menyusun saran ${canonical}…`)
   if (!result?.suggestions?.length) return false
   // B7: semua saran tanpa payload = respons tidak usable. Jangan tampilkan
   // kartu yang tidak bisa dipakai; minta regenerate dengan pesan jelas.
@@ -217,45 +218,45 @@ async function suggest(id: string, count = 3, substage = '') {
 }
 
 async function interpretCustom(id: string, substage = '') {
-  const st = stageState(id)
+  const canonical = canonicalStageId(id)
+  const st = stageState(canonical)
   const input = st.custom.trim()
   if (!input) {
     error.value = 'Tulis arahan dulu sebelum meminta AI menafsirkannya.'
     return false
   }
-  retryAction.value = () => interpretCustom(id, substage)
+  retryAction.value = () => interpretCustom(canonical, substage)
   const result = await callArchitect({
     action: 'custom',
-    stage: id,
-    substage: id === 'characters' ? (CAST_SUBSTAGE[substage] || 'ensemble') : undefined,
+    stage: canonical,
+    substage: canonical === 'castplot' ? (CAST_SUBSTAGE[substage] || 'ensemble') : undefined,
     context: buildContext(),
     input,
-  }, `Menafsirkan arahan ${id}…`)
+  }, `Menafsirkan arahan ${canonical}…`)
   if (!result?.data) return false
-  if (id === 'characters') {
-    st.data = mergeStageData('characters', st.data, result.data)
+  if (canonical === 'castplot') {
+    st.data = mergeStageData('castplot', st.data, result.data)
     st.notes = result.notes || ''
     st.acceptedId = ''
     st.skipped = false
-    touch('characters', 'custom')
+    touch('castplot', 'custom')
   } else {
-    applyCustom(id, result.data, result.notes || '')
+    applyCustom(canonical, result.data, result.notes || '')
   }
   return true
 }
 
 async function runReview() {
   retryAction.value = () => runReview()
-  const result = await callArchitect({ action: 'review', stage: 'review', context: buildContext() }, 'Memeriksa konsistensi…')
+  // Review adalah tombol opsional di stage bible sekarang (bukan stage),
+  // tetapi request tetap memakai stage 'bible' dengan action review.
+  const result = await callArchitect({ action: 'review', stage: 'bible', context: buildContext() }, 'Memeriksa konsistensi…')
   if (!result) return false
   state.review = {
     summary: result.summary || (result.issues?.length ? '' : 'Tidak ada masalah besar yang ditemukan.'),
     issues: result.issues || [],
     updatedAt: Date.now(),
   }
-  const reviewStage = stageState('review')
-  reviewStage.updatedAt = Date.now()
-  reviewStage.decision = 'edited'
   return true
 }
 
@@ -280,20 +281,16 @@ function generateBibleFallback() {
   // buildPlotFromBible) — frontend hanya meneruskan data stage.
   const stages = state.stages
   const bible: any = buildSyntheticBible({
-    description: stages.description?.data || {},
-    core: stages.core?.data || {},
-    beginning: stages.beginning?.data || {},
-    backstory: stages.backstory?.data || { world: {}, story: {} },
-    characters: stages.characters?.data || emptyStageData('characters'),
-    plot: stages.plot?.data || {},
+    premise: stages.premise?.data || {},
+    opening: stages.opening?.data || {},
+    castplot: stages.castplot?.data || emptyStageData('castplot'),
   })
   state.bible = bible
   const previousFirstMessage = state.plot?.firstMessage
   const derived = buildPlotFromBible(bible, {
-    description: stages.description?.data || {},
-    core: stages.core?.data || {},
-    beginning: stages.beginning?.data || {},
-    cast: stages.characters?.data || {},
+    premise: stages.premise?.data || {},
+    opening: stages.opening?.data || {},
+    castplot: stages.castplot?.data || {},
   })
   state.plot = {
     firstMessage: previousFirstMessage,
@@ -402,7 +399,7 @@ function reset() {
 }
 
 function goToStage(id: string) {
-  state.currentStage = id as StageId
+  state.currentStage = canonicalStageId(id) as StageId
 }
 
 function nextStage() {
@@ -422,8 +419,9 @@ const progress = computed(() => {
 })
 
 function isStale(id: string) {
-  const index = stageIndex(id)
-  const st = stageState(id)
+  const canonical = canonicalStageId(id)
+  const index = stageIndex(canonical)
+  const st = stageState(canonical)
   if (!st.updatedAt) return false
   for (const earlier of (STORY_STAGES as any[]).slice(0, Math.max(0, index))) {
     const prev = state.stages[earlier.id]

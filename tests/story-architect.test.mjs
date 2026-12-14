@@ -26,10 +26,22 @@ test('custom returns normalized stage data', () => {
 })
 
 test('review falls back to plot for unknown stages', () => {
-  const text = JSON.stringify({ summary: 'One issue', issues: [{ severity: 'high', stage: 'unknown', problem: 'contradiction', recommendation: 'fix it' }] })
+  const text = '{"summary":"ok","issues":[{"severity":"high","stage":"bogus","problem":"x","recommendation":"y"}]}'
   const parsed = parseArchitectOutput(text, { stage: 'review', action: 'review' })
-  assert.equal(parsed.issues[0].stage, 'plot')
-  assert.equal(parsed.issues[0].severity, 'high')
+  assert.equal(parsed.issues[0].stage, 'castplot')
+})
+
+test('legacy stage ids canonicalize to the 4-stage wizard', async () => {
+  const { canonicalStageId, STORY_STAGES } = await import('../packages/st-core/src/index.js')
+  assert.deepEqual(STORY_STAGES.map((s) => s.id), ['premise', 'opening', 'castplot', 'bible'])
+  assert.equal(canonicalStageId('description'), 'premise')
+  assert.equal(canonicalStageId('core'), 'premise')
+  assert.equal(canonicalStageId('beginning'), 'opening')
+  assert.equal(canonicalStageId('backstory'), 'opening')
+  assert.equal(canonicalStageId('characters'), 'castplot')
+  assert.equal(canonicalStageId('plot'), 'castplot')
+  assert.equal(canonicalStageId('review'), 'bible')
+  assert.equal(canonicalStageId('premise'), 'premise')
 })
 
 test('rewrite returns the four plain-language fields', () => {

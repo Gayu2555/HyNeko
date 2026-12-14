@@ -29,8 +29,8 @@ export { splitInlineSegments, parseInlineMarkdown, splitSpeakerLabel, splitSpeak
 export { ACTION_MAX_TOKENS, buildArchitectPrompt } from './story-architect.js';
 export { parseJsonLoose, repairTruncatedJson, salvageArrayObjects, parseArchitectOutput } from './story-architect-parse.js';
 export {
-  STORY_STAGES, SUGGESTION_STAGES, STAGE_IDS, STAGE_FIELDS, BIBLE_FIELDS,
-  emptyStageData, normalizeStageData, mergeStageData,
+STORY_STAGES, SUGGESTION_STAGES, STAGE_IDS, STAGE_FIELDS, BIBLE_FIELDS, LEGACY_STAGE_ALIASES,
+canonicalStageId, emptyStageData, normalizeStageData, mergeStageData,
   emptyBible, normalizeBible, plotFieldsFromBible, buildPlotFromBible, buildSyntheticBible,
 } from './story-stages.js';
 export {
@@ -38,7 +38,7 @@ export {
   emptyCast, normalizeCharacter, normalizeCast, mergeCast, removeCastCharacter, characterById,
 } from './story-cast.js';
 export { directScene, tickWorld } from './scene-director.js';
-export { applyStateUpdates, parseStateBlock, stripStateBlock, trimNarration, dynamicSampling, worldSnapshot, ensureFactionBonds, addMemory } from './scene-state.js';
+export { applyStateUpdates, parseStateBlock, stripStateBlock, trimNarration, dynamicSampling, INSTRUCTIVE_TEMP_CEILING, worldSnapshot, ensureFactionBonds, addMemory } from './scene-state.js';
 export { mentionsName } from './scene-utils.js';
 
 // --- Providers & repetition & discovery ---

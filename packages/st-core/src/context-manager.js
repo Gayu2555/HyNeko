@@ -117,23 +117,33 @@ export function resolveBudget(input = {}) {
     // (dropped), bukan dipaksa; pesan berukuran wajar tetap diambil.
     // E3: PIN pesan pembuka (beberapa pesan pertama) — fakta adegan awal
     // tidak boleh terbuang hanya karena dialog menumpuk. Yang dibuang dari
-    // tengah, bukan dari kepala. Pin dicadangkan minimumnya agar tidak
-    // kalah dari pesan terakhir pada context kecil: pin diambil dulu
-    // selama totalnya <= available, dan bila satu pin saja tidak muat,
-    // ia tetap dilewati (budget tidak pernah dilanggar).
+    // tengah, bukan dari kepala. Budget dibagi: pin hanya boleh memakai
+    // setengah budget yang tersedia, sisanya untuk pesan terbaru. Tanpa
+    // partisi ini, pin menghabiskan seluruh budget kecil dan pesan terbaru
+    // giliran langsung hilang (kontrak "newest selalu ikut" dilanggar).
     const PIN_COUNT = 4;
     const pickedIndices = new Set();
     let used = 0;
-    const tryPick = (index) => {
+    const tokensOf = (index) => Math.round(countMessage(items[index]) * factor);
+    const tryPick = (index, limit) => {
         if (pickedIndices.has(index)) return;
-        const tokens = Math.round(countMessage(items[index]) * factor);
-        if (used + tokens > available) return;
+        const tokens = tokensOf(index);
+        if (used + tokens > limit) return;
         pickedIndices.add(index);
         used += tokens;
     };
 
-    for (let index = 0; index < Math.min(PIN_COUNT, items.length); index++) tryPick(index);
-    for (let index = items.length - 1; index >= 0; index--) tryPick(index);
+    const pinLimit = Math.floor(available / 2);
+    let pinUsed = 0;
+    for (let index = 0; index < Math.min(PIN_COUNT, items.length); index++) {
+        const tokens = tokensOf(index);
+        if (pinUsed + tokens > pinLimit && items.length > PIN_COUNT) continue;
+        if (pickedIndices.has(index)) continue;
+        const usedBefore = used;
+        tryPick(index, available);
+        if (used > usedBefore) pinUsed += tokensOf(index);
+    }
+    for (let index = items.length - 1; index >= 0; index--) tryPick(index, available);
 
     const picked = [...pickedIndices].sort((a, b) => a - b).map((index) => items[index]);
 

@@ -58,6 +58,16 @@ test('dynamic sampling nudges with story phase without forcing temperature down'
   assert.ok(calm.topP <= 0.98 && calm.topP >= 0.85)
 })
 
+test('dynamic sampling clamps extreme temperature to the instructive ceiling', () => {
+  const hot = dynamicSampling({ tension: 2, conflict: 'x', mood: '' }, { temperature: 1.2 })
+  assert.ok(hot.temperature <= 1.0, `hot temp above ceiling: ${hot.temperature}`)
+  assert.equal(hot.temperatureClamped, true)
+  assert.equal(hot.requestedTemperature, 1.2)
+  const normal = dynamicSampling({ tension: 0, conflict: '', mood: 'warm' }, { temperature: 0.8 })
+  assert.equal(normal.temperatureClamped, false)
+  assert.equal(normal.requestedTemperature, 0.8)
+})
+
 test('persona name is excluded from NPCs', () => {
   const playerPlot = {
     title: 'Rumah',
@@ -81,6 +91,39 @@ test('persona name is excluded from NPCs', () => {
   })
   assert.ok(!result.npcText.includes('Dian,'))
   assert.ok(!result.compact.present.some((npc) => npc.name === 'Dian'))
+})
+
+test('grounded fallback keeps mentioned cast present without a matching scene plan', () => {
+  const plot = {
+    title: 'Fallback',
+    setting: 'dapur rumah ibu',
+    castNetwork: {
+      characters: [
+        { id: 'dewi', name: 'Dewi', role: 'mother' },
+        { id: 'donny', name: 'Donny', role: 'friend' },
+      ],
+      relationships: [], factions: [],
+      // Scene plan exists but its location does NOT match the setting:
+      // previously Donny vanished unless mentioned by name.
+      scenes: [{ id: 's1', title: 'Kantor', location: 'kantor pusat', presentIds: [], absentIds: [], activeIds: [] }],
+    },
+  }
+  const mentioned = directScene({
+    chatId: 'test-grounded-fallback',
+    plot,
+    history: [{ role: 'user', content: 'Donny masih di kamar ibu.' }],
+    characterName: 'Dewi',
+  })
+  assert.equal(mentioned.compact.present.some((npc) => npc.name === 'Donny'), true)
+
+  const silent = directScene({
+    chatId: 'test-grounded-fallback',
+    plot,
+    history: [{ role: 'user', content: 'Ibu lagi apa di dapur?' }],
+    characterName: 'Dewi',
+  })
+  // No plan match + no mention: cast stays offscreen (fallback never invents presence).
+  assert.equal(silent.compact.present.some((npc) => npc.name === 'Donny'), false)
 })
 
 test('name mention uses word boundaries, not substring', () => {

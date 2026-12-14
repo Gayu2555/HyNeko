@@ -5,7 +5,7 @@
 
 import { reactive, ref } from 'vue'
 // @ts-ignore - pure JS metadata shared with the server engine
-import { STORY_STAGES, emptyStageData, normalizeBible, normalizeStageData } from '~~/packages/st-core/src/index.js'
+import { STORY_STAGES, LEGACY_STAGE_ALIASES, canonicalStageId, emptyStageData, normalizeBible, normalizeStageData } from '~~/packages/st-core/src/index.js'
 import type { StoryIssue, StorySuggestion } from '~/composables/api/shared'
 
 export const STORAGE_KEY = 'yume_story_architect_v1'
@@ -40,7 +40,7 @@ export const CAST_SUBSTAGE: Record<string, string> = {
   scenes: 'scene',
 }
 
-export type StageId = 'description' | 'core' | 'beginning' | 'backstory' | 'characters' | 'plot' | 'review' | 'bible'
+export type StageId = 'premise' | 'opening' | 'castplot' | 'bible'
 
 export interface StageState {
   data: any
@@ -92,7 +92,7 @@ export function makeDraft(): StoryArchitectDraft {
   return {
     version: 1,
     id: `story-${Date.now().toString(36)}`,
-    currentStage: 'description',
+    currentStage: 'premise',
     stages,
     review: null,
     bible: null,
@@ -100,6 +100,58 @@ export function makeDraft(): StoryArchitectDraft {
     bibleUpdatedAt: 0,
     updatedAt: Date.now(),
   }
+}
+
+// Gabungkan entry stage lama (mis. description+core) ke stage baru
+// (premise) untuk migrasi draft 8-stage → 4-stage. Field kosong pada
+// entry tujuan tidak menimpa field terisi dari entry sumber.
+function mergeLegacyStageEntries(target: StageState, source: any) {
+  if (!source || !source.data) return target
+  const sourceData = source.data
+  for (const [key, value] of Object.entries(sourceData)) {
+    const empty = Array.isArray(value) ? value.length === 0 : !String(value ?? '').trim()
+    if (empty) continue
+    if (key === 'plotSetup' && value && typeof value === 'object') {
+      const current = target.data?.plotSetup || {}
+      target.data.plotSetup = { ...current }
+      for (const [psKey, psValue] of Object.entries(value as any)) {
+        if (String(psValue ?? '').trim() && !String(target.data.plotSetup[psKey] ?? '').trim()) target.data.plotSetup[psKey] = psValue
+      }
+      continue
+    }
+    if (['characters', 'relationships', 'factions', 'scenes'].includes(key) && Array.isArray(value)) {
+      const list = Array.isArray(target.data?.[key]) ? target.data[key] : []
+      const seen = new Set(list.map((item: any) => JSON.stringify(item)))
+      for (const item of value) {
+        const encoded = JSON.stringify(item)
+        if (!seen.has(encoded)) list.push(item)
+      }
+      target.data[key] = list
+      continue
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const current = target.data?.[key] && typeof target.data[key] === 'object' ? target.data[key] : {}
+      target.data[key] = { ...current }
+      for (const [subKey, subValue] of Object.entries(value)) {
+        if (String(subValue ?? '').trim() && !String(target.data[key][subKey] ?? '').trim()) target.data[key][subKey] = subValue
+      }
+      continue
+    }
+    if (target.data?.[key] === undefined || !String(target.data[key] ?? '').trim()) target.data[key] = value
+  }
+  if (source.skipped && !target.dataFilledMarker) {
+    // skipped dari stage lama hanya diteruskan bila target belum terisi.
+  }
+  target.updatedAt = Math.max(target.updatedAt || 0, Number(source.updatedAt) || 0)
+  if (source.custom && !String(target.custom || '').trim()) target.custom = String(source.custom)
+  if (source.notes && !String(target.notes || '').trim()) target.notes = String(source.notes)
+  if (source.decision && !target.decision) target.decision = source.decision
+  if (Array.isArray(source.suggestions) && source.suggestions.length && !target.suggestions.length) target.suggestions = source.suggestions
+  if (Array.isArray(source.dismissed) && source.dismissed.length) {
+    for (const id of source.dismissed) if (!target.dismissed.includes(id)) target.dismissed.push(id)
+  }
+  if (!target.acceptedId && source.acceptedId) target.acceptedId = String(source.acceptedId)
+  return target
 }
 
 export const state = reactive<StoryArchitectDraft>(makeDraft())
@@ -125,16 +177,31 @@ export function hydrateArchitectDraft() {
     if (!saved || saved.version !== 1 || !saved.stages) return
     const fresh = makeDraft()
     fresh.id = saved.id || fresh.id
-    if ((STORY_STAGES as any[]).some((s: any) => s.id === saved.currentStage)) fresh.currentStage = saved.currentStage
+    const savedCurrent = canonicalStageId(saved.currentStage)
+    if ((STORY_STAGES as any[]).some((s: any) => s.id === savedCurrent)) fresh.currentStage = savedCurrent as StageId
+    // Migrasi draft 8-stage: gabungkan entry lama ke stage baru terlebih
+    // dahulu (description+core → premise, dst.), lalu entry baru menimpa.
+    for (const [legacyId, canonicalId] of Object.entries(LEGACY_STAGE_ALIASES)) {
+      const legacyEntry = saved.stages[legacyId]
+      if (!legacyEntry) continue
+      const target = fresh.stages[canonicalId]
+      if (!target) continue
+      const merged = mergeLegacyStageEntries(target, {
+        ...legacyEntry,
+        data: legacyEntry.data ? normalizeStageData(canonicalId, legacyEntry.data) : null,
+      })
+      fresh.stages[canonicalId] = merged
+    }
     for (const stage of STORY_STAGES as any[]) {
       const entry = saved.stages[stage.id]
       if (!entry) continue
       fresh.stages[stage.id] = {
         ...makeStage(stage.id),
+        ...fresh.stages[stage.id],
         ...entry,
-        data: entry.data ? normalizeStageData(stage.id, entry.data) : emptyStageData(stage.id),
-        suggestions: Array.isArray(entry.suggestions) ? entry.suggestions : [],
-        dismissed: Array.isArray(entry.dismissed) ? entry.dismissed : [],
+        data: entry.data ? normalizeStageData(stage.id, entry.data) : fresh.stages[stage.id].data,
+        suggestions: Array.isArray(entry.suggestions) && entry.suggestions.length ? entry.suggestions : fresh.stages[stage.id].suggestions,
+        dismissed: Array.isArray(entry.dismissed) ? entry.dismissed : fresh.stages[stage.id].dismissed,
       }
     }
     fresh.review = saved.review
@@ -172,34 +239,40 @@ export function clearPersistTimer() {
 }
 
 export function stageState(id: string) {
-  if (!state.stages[id]) state.stages[id] = makeStage(id)
-  return state.stages[id]
+  const canonical = canonicalStageId(id)
+  if (!state.stages[canonical]) state.stages[canonical] = makeStage(canonical)
+  return state.stages[canonical]
 }
 
 export function stageIndex(id: string) {
-  return (STORY_STAGES as any[]).findIndex((stage) => stage.id === id)
+  return (STORY_STAGES as any[]).findIndex((stage) => stage.id === canonicalStageId(id))
 }
 
 export function dataFilled(id: string) {
-  const data = stageState(id).data
+  const canonical = canonicalStageId(id)
+  const data = stageState(canonical).data
   if (!data) return false
-  if (id === 'characters') {
-    return ['characters', 'relationships', 'factions', 'scenes'].some((key) => Array.isArray(data[key]) && data[key].length > 0)
+  if (canonical === 'castplot') {
+    const castFilled = ['characters', 'relationships', 'factions', 'scenes'].some((key) => Array.isArray(data[key]) && data[key].length > 0)
+    const setup = data.plotSetup || {}
+    const setupFilled = Boolean(String(setup.mainArc || '').trim() || String(setup.structure || '').trim())
+    return castFilled || setupFilled
   }
-  if (id === 'backstory') {
-    return [...Object.values(data.world || {}), ...Object.values(data.story || {})].some((value) => String(value || '').trim())
+  if (canonical === 'opening') {
+    const worldFilled = [...Object.values(data.world || {}), ...Object.values(data.story || {})].some((value) => String(value || '').trim())
+    if (worldFilled) return true
   }
-  if (id === 'plot') {
-    return Boolean(String(data.mainArc || '').trim() || String(data.structure || '').trim())
-      || Object.keys(data).some((key) => Array.isArray(data[key]) && data[key].length > 0)
-  }
-  return Object.values(data).some((value) => Array.isArray(value) ? value.length > 0 : String(value || '').trim())
+  return Object.values(data).some((value) => {
+    if (Array.isArray(value)) return value.length > 0
+    if (value && typeof value === 'object') return Object.values(value).some((nested) => String(nested || '').trim())
+    return String(value || '').trim()
+  })
 }
 
 export function isFilled(id: string) {
-  if (id === 'review') return Boolean(state.review)
-  if (id === 'bible') return Boolean(state.bible)
-  return stageState(id).skipped || dataFilled(id)
+  const canonical = canonicalStageId(id)
+  if (canonical === 'bible') return Boolean(state.bible)
+  return stageState(canonical).skipped || dataFilled(canonical)
 }
 
 // Peringatan bible tipis: stage creation yang kosong atau dilewati tidak
@@ -212,8 +285,8 @@ export function thinBibleWarnings() {
   for (const stage of STORY_STAGES as any[]) {
     if (!stage.suggests) continue
     const entry = stageState(stage.id)
-    if (entry.skipped) warnings.push(`Stage "${stage.label || stage.id}" dilewati — bible akan tipis di bagian itu.`)
-    else if (!dataFilled(stage.id)) warnings.push(`Stage "${stage.label || stage.id}" masih kosong.`)
+    if (entry.skipped) warnings.push(`Stage "${stage.title || stage.id}" dilewati — bible akan tipis di bagian itu.`)
+    else if (!dataFilled(stage.id)) warnings.push(`Stage "${stage.title || stage.id}" masih kosong.`)
   }
   return warnings
 }

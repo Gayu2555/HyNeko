@@ -1,6 +1,6 @@
 ﻿import { setHeader, setResponseStatus } from 'h3'
 import { ACTION_MAX_TOKENS, buildArchitectPrompt, parseArchitectOutput } from '~~/packages/st-core/src/index.js'
-import { STORY_STAGES } from '~~/packages/st-core/src/index.js'
+import { STORY_STAGES, canonicalStageId } from '~~/packages/st-core/src/index.js'
 import { parseStateBlock } from '~~/packages/st-core/src/index.js'
 import { buildOpeningMessages, completeTextResult } from '../../utils/llm'
 import { httpError } from '../../utils/security'
@@ -63,13 +63,13 @@ export async function handleStoryArchitect(event: any) {
     const user = currentUser(event)
     const action = String(body.action || 'suggest')
     if (!['suggest', 'custom', 'review', 'bible', 'rewrite'].includes(action)) throw httpError('action tidak dikenal', 400)
-    const stage = String(body.stage || 'description')
+    const stage = canonicalStageId(String(body.stage || 'premise'))
     const stageMeta = (STORY_STAGES as any[]).find((entry: any) => entry.id === stage)
     if ((action === 'suggest' || action === 'custom') && (!stageMeta || !stageMeta.suggests)) {
       throw httpError('stage tidak dikenal', 400)
     }
-    const substage = stage === 'characters' ? String(body.substage || 'ensemble') : ''
-    if (stage === 'characters' && !['ensemble', 'character', 'relationship', 'faction', 'scene'].includes(substage)) {
+    const substage = stage === 'castplot' ? String(body.substage || 'ensemble') : ''
+    if (stage === 'castplot' && !['ensemble', 'character', 'relationship', 'faction', 'scene'].includes(substage)) {
       throw httpError('substage tidak dikenal', 400)
     }
     const input = clipText(body.input, action === 'rewrite' ? 12000 : 4000)
@@ -78,7 +78,7 @@ export async function handleStoryArchitect(event: any) {
     const context = body.context && typeof body.context === 'object' ? body.context : {}
     const rawContextSize = Math.max(0, Number(body.context_size) || 0)
     const contextSize = rawContextSize >= 512 ? rawContextSize : 0
-    const defaultMax = action === 'suggest' && stage === 'characters' && substage === 'ensemble'
+    const defaultMax = action === 'suggest' && stage === 'castplot' && substage === 'ensemble'
       ? 3200
       : ACTION_MAX_TOKENS[action as keyof typeof ACTION_MAX_TOKENS] || 1500
     const requestedMaxTokens = Math.min(Math.max(Number(body.max_tokens) || defaultMax, 256), 6000)

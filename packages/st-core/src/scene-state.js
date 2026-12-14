@@ -194,16 +194,25 @@ export function applyStateUpdates(world, npcs, updates) {
     return { world, npcs, changed };
 }
 
+export const INSTRUCTIVE_TEMP_CEILING = 1.0;
+
 export function dynamicSampling(world, base = {}) {
     const tension = Math.max(0, Math.min(5, Number(world?.tension) || 0));
     const hasConflict = Boolean(String(world?.conflict || '').trim());
     const mood = String(world?.mood || '').toLowerCase();
     const warm = /romance|cozy|warm|calm|slice|tenang|hangat|damai/.test(mood);
     const dark = /horror|dread|tense|dark|gelap|seram|tegang/.test(mood);
-    const anchor = Number.isFinite(Number(base.temperature)) ? Number(base.temperature) : 0.8;
-    // Geseran kecil saja: user setting tetap jangkar, bukan diturunkan paksa.
+    const rawAnchor = Number.isFinite(Number(base.temperature)) ? Number(base.temperature) : 0.8;
+    // Guardrail: temperature >1,0 pada model kecil/35B memicu word-salad
+    // (kalimat menggantung, kata acak) untuk roleplay naratif. Jangkar user
+    // di atas ceiling dijepit — bukan diturunkan paksa diam-diam: klien
+    // menerima nilai efektif lewat X-Yume-Sampling, dan UI boleh memberi
+    // tahu pengguna. Setting <=1,0 tidak diubah sama sekali.
+    const anchor = Math.min(INSTRUCTIVE_TEMP_CEILING, rawAnchor);
+    const clamped = rawAnchor > INSTRUCTIVE_TEMP_CEILING;
+    // Geseran kecil saja: user setting tetap jangkar; bukan diturunkan paksa.
     const delta = (tension - 2) * 0.02 + (hasConflict ? 0.02 : -0.01) + (warm ? -0.02 : 0) + (dark ? 0.03 : 0);
-    const temperature = Math.min(1.1, Math.max(Math.max(0.1, anchor - 0.1), anchor + delta));
+    const temperature = Math.min(INSTRUCTIVE_TEMP_CEILING, Math.max(Math.max(0.1, anchor - 0.1), anchor + delta));
     const topP = Math.min(0.98, Math.max(0.85, (Number(base.topP) || 0.95) - tension * 0.008 + (warm ? 0.01 : 0)));
     const frequencyPenalty = Math.min(0.4, Math.max(0.05, (Number(base.frequencyPenalty) || 0.2) + (hasConflict ? 0.03 : -0.03)));
     const presencePenalty = Math.min(0.3, Math.max(0, (Number(base.presencePenalty) || 0) + (hasConflict ? 0.04 : 0)));
@@ -217,6 +226,8 @@ export function dynamicSampling(world, base = {}) {
         presencePenalty: round2(presencePenalty),
         tension,
         phase,
+        requestedTemperature: round2(rawAnchor),
+        temperatureClamped: clamped,
     };
 }
 

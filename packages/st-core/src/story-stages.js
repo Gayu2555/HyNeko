@@ -5,23 +5,45 @@
 
 import { emptyCast, mergeCast, normalizeCast } from './story-cast.js'
 
+// Wizard 4 stage (Opsi B): premise menggabungkan description+core,
+// opening menggabungkan beginning+backstory, castplot menggabungkan
+// characters+plot, bible adalah hasil akhir. Review konsistensi menjadi
+// tombol opsional di stage bible (bukan stage terpisah). ID lama
+// (description/core/beginning/backstory/characters/plot/review) tetap
+// dikenali sebagai alias migrasi — lihat LEGACY_STAGE_ALIASES di file ini.
 export const STORY_STAGES = [
-    { id: 'description', title: 'Story Description', subtitle: 'Genre, setting, mood, and overall direction', suggests: true },
-    { id: 'core', title: 'Story Core', subtitle: 'Premise, conflict, theme, stakes, and dramatic question', suggests: true },
-    { id: 'beginning', title: 'Beginning', subtitle: 'Opening situation, inciting incident, and first hook', suggests: true },
-    { id: 'backstory', title: 'Backstory', subtitle: 'World background and events before the story', suggests: true },
-    { id: 'characters', title: 'Characters', subtitle: 'Cast that serves the established narrative', suggests: true },
-    { id: 'plot', title: 'Plot Setup', subtitle: 'Arcs, conflicts, turning points, and directions', suggests: true },
-    { id: 'review', title: 'Consistency Review', subtitle: 'Check contradictions before finalizing', suggests: false },
-    { id: 'bible', title: 'Story Bible', subtitle: 'Consolidated foundation for the roleplay', suggests: false },
+    { id: 'premise', title: 'Ide & Premis', subtitle: 'Genre, setting, konsep, konflik, dan tema', suggests: true },
+    { id: 'opening', title: 'Awal & Dunia', subtitle: 'Pembuka cerita dan latar dunia sebelum cerita dimulai', suggests: true },
+    { id: 'castplot', title: 'Tokoh & Plot', subtitle: 'Karakter, relasi, faksi, scene, dan alur cerita', suggests: true },
+    { id: 'bible', title: 'Story Bible', subtitle: 'Fondasi final untuk roleplay — simpan sebagai plot', suggests: false },
 ]
+
+export const LEGACY_STAGE_ALIASES = {
+    description: 'premise',
+    core: 'premise',
+    beginning: 'opening',
+    backstory: 'opening',
+    characters: 'castplot',
+    plot: 'castplot',
+    review: 'bible',
+}
+
+// ID stage lama → id baru; id baru diteruskan apa adanya.
+export function canonicalStageId(id) {
+    const key = String(id || '').trim();
+    return LEGACY_STAGE_ALIASES[key] || key;
+}
 
 export const SUGGESTION_STAGES = STORY_STAGES.filter((stage) => stage.suggests)
 
 export const STAGE_IDS = STORY_STAGES.map((stage) => stage.id)
 
+// Field per stage baru. Key lama dipertahankan di dalam data stage baru
+// (premise memuat field description+core; opening memuat beginning+world/
+// story; castplot memuat plot) agar buildSyntheticBible/buildPlotFromBible
+// dan draft migrasi tetap bekerja tanpa pemetaan ulang besar.
 export const STAGE_FIELDS = {
-    description: [
+    premise: [
         { key: 'genre', label: 'Genre', type: 'text', placeholder: 'Dark fantasy, mystery, romance...' },
         { key: 'subgenre', label: 'Subgenre', type: 'text', placeholder: 'Detective noir, political intrigue...' },
         { key: 'setting', label: 'Setting', type: 'text', placeholder: 'Rainy harbor city...' },
@@ -30,8 +52,6 @@ export const STAGE_FIELDS = {
         { key: 'narrativeStyle', label: 'Narrative style', type: 'text', placeholder: 'First-person, cinematic, terse...' },
         { key: 'concept', label: 'Story concept', type: 'textarea', rows: 3, placeholder: 'The overall concept in 2-4 sentences.' },
         { key: 'direction', label: 'Storytelling direction', type: 'textarea', rows: 3, placeholder: 'What kind of experience should the story deliver?' },
-    ],
-    core: [
         { key: 'premise', label: 'Central premise', type: 'textarea', rows: 3, placeholder: 'What is the story fundamentally about?' },
         { key: 'mainConflict', label: 'Main conflict', type: 'textarea', rows: 2, placeholder: 'What force pushes against the protagonist?' },
         { key: 'theme', label: 'Core theme', type: 'text', placeholder: 'Loyalty vs truth...' },
@@ -39,15 +59,13 @@ export const STAGE_FIELDS = {
         { key: 'stakes', label: 'Main stakes', type: 'textarea', rows: 2, placeholder: 'What is lost if the protagonist fails?' },
         { key: 'dramaticQuestion', label: 'Central dramatic question', type: 'text', placeholder: 'Can Arun expose the truth without destroying his family?' },
     ],
-    beginning: [
+    opening: [
         { key: 'openingSituation', label: 'Opening situation', type: 'textarea', rows: 3, placeholder: 'Where and how the story opens.' },
         { key: 'initialCircumstances', label: 'Initial circumstances', type: 'textarea', rows: 2, placeholder: 'The normal state before disruption.' },
         { key: 'incitingIncident', label: 'Inciting incident', type: 'textarea', rows: 2, placeholder: 'The event that breaks the normal state.' },
         { key: 'firstEncounter', label: 'Initial character encounter', type: 'textarea', rows: 2, placeholder: 'How key characters first meet or collide.' },
         { key: 'firstConflict', label: 'First conflict', type: 'textarea', rows: 2, placeholder: 'The first concrete conflict of the story.' },
         { key: 'hook', label: 'Opening narrative hook', type: 'textarea', rows: 2, placeholder: 'The question or image that pulls the audience in.' },
-    ],
-    backstory: [
         { key: 'world.history', label: 'World history', type: 'textarea', rows: 3, group: 'World Background', placeholder: 'Founding myths, wars, eras...' },
         { key: 'world.society', label: 'Society & culture', type: 'textarea', rows: 2, group: 'World Background', placeholder: 'Classes, customs, beliefs...' },
         { key: 'world.politics', label: 'Political conditions', type: 'textarea', rows: 2, group: 'World Background', placeholder: 'Power structures and factions...' },
@@ -63,13 +81,7 @@ export const STAGE_FIELDS = {
         { key: 'story.unresolved', label: 'Unresolved events', type: 'textarea', rows: 2, group: 'Story Background', placeholder: 'Open threads that can return.' },
         { key: 'story.circumstances', label: 'Current circumstances', type: 'textarea', rows: 2, group: 'Story Background', placeholder: 'How the past created the present pressure.' },
     ],
-    characters: [],
-    plot: [
-        { key: 'structure', label: 'Narrative structure', type: 'text', placeholder: 'Three-act, episodic, mystery loop...' },
-        { key: 'mainArc', label: 'Main story arc', type: 'textarea', rows: 4, placeholder: 'The spine of the story from opening to resolution.' },
-        { key: 'details', label: 'Plot details', type: 'textarea', rows: 10, placeholder: 'Tulis bebas: secondary arcs, major events, character arcs, conflicts, turning points, hooks, directions, ensemble/parallel storylines...' },
-    ],
-    review: [],
+    castplot: [],
     bible: [],
 }
 
@@ -115,57 +127,90 @@ function asList(value) {
     return []
 }
 
-export function emptyStageData(id) {
-    if (id === 'backstory') {
-        return {
-            world: { history: '', society: '', politics: '', economy: '', technology: '', events: '', rules: '' },
-            story: { precedingEvents: '', relationships: '', pastConflicts: '', incidents: '', secrets: '', unresolved: '', circumstances: '' },
-        }
+function emptyOpeningWorldStory() {
+    return {
+        world: { history: '', society: '', politics: '', economy: '', technology: '', events: '', rules: '' },
+        story: { precedingEvents: '', relationships: '', pastConflicts: '', incidents: '', secrets: '', unresolved: '', circumstances: '' },
     }
-    if (id === 'characters') return emptyCast()
-    if (id === 'plot') return { structure: '', mainArc: '', details: '' }
+}
+
+function emptyCastPlot() {
+    // castplot menyimpan cast (normalizeCast) + field plot sebagai sub-objek
+    // agar narasi plot tidak tercampur ke field cast. Bentuk kanonik:
+    // { characters, relationships, factions, scenes, plotSetup: {...} }.
+    return { ...emptyCast(), plotSetup: { structure: '', mainArc: '', details: '' } }
+}
+
+export function emptyStageData(id) {
+    const canonical = canonicalStageId(id)
+    if (canonical === 'opening') {
+        const base = {}
+        for (const field of STAGE_FIELDS.opening || []) {
+            if (field.key.includes('.')) continue
+            base[field.key] = field.type === 'list' ? [] : ''
+        }
+        return { ...base, ...emptyOpeningWorldStory() }
+    }
+    if (canonical === 'castplot') return emptyCastPlot()
     const data = {}
-    for (const field of STAGE_FIELDS[id] || []) {
+    for (const field of STAGE_FIELDS[canonical] || []) {
         if (field.type === 'list') data[field.key] = []
         else data[field.key] = ''
     }
     return data
 }
 
-export function normalizeStageData(id, input) {
-    const source = input && typeof input === 'object' ? input : {}
-    if (id === 'characters') return normalizeCast(source)
-    if (id === 'backstory') {
-        const world = source.world && typeof source.world === 'object' ? source.world : {}
-        const story = source.story && typeof source.story === 'object' ? source.story : {}
-        return {
-            world: {
-                history: str(world.history), society: str(world.society), politics: str(world.politics),
-                economy: str(world.economy), technology: str(world.technology), events: str(world.events), rules: str(world.rules),
-            },
-            story: {
-                precedingEvents: str(story.precedingEvents), relationships: str(story.relationships),
-                pastConflicts: str(story.pastConflicts), incidents: str(story.incidents),
-                secrets: str(story.secrets), unresolved: str(story.unresolved), circumstances: str(story.circumstances),
-            },
-        }
+function normalizeOpeningWorldStory(source) {
+    const world = source.world && typeof source.world === 'object' ? source.world : {}
+    const story = source.story && typeof source.story === 'object' ? source.story : {}
+    return {
+        world: {
+            history: str(world.history), society: str(world.society), politics: str(world.politics),
+            economy: str(world.economy), technology: str(world.technology), events: str(world.events), rules: str(world.rules),
+        },
+        story: {
+            precedingEvents: str(story.precedingEvents), relationships: str(story.relationships),
+            pastConflicts: str(story.pastConflicts), incidents: str(story.incidents),
+            secrets: str(story.secrets), unresolved: str(story.unresolved), circumstances: str(story.circumstances),
+        },
     }
-    if (id === 'plot') {
-        const legacyDetails = LEGACY_PLOT_LISTS
-            .map(([label, key]) => {
-                const items = asList(source[key])
-                return items.length ? `${label}: ${items.join('; ')}` : ''
-            })
-            .filter(Boolean)
-            .join('\n')
-        return {
-            structure: str(source.structure),
-            mainArc: str(source.mainArc),
-            details: str(source.details) || legacyDetails,
+}
+
+function normalizePlotSetup(source) {
+    const legacyDetails = LEGACY_PLOT_LISTS
+        .map(([label, key]) => {
+            const items = asList(source[key])
+            return items.length ? `${label}: ${items.join('; ')}` : ''
+        })
+        .filter(Boolean)
+        .join('\n')
+    return {
+        structure: str(source.structure),
+        mainArc: str(source.mainArc),
+        details: str(source.details) || legacyDetails,
+    }
+}
+
+export function normalizeStageData(id, input) {
+    const canonical = canonicalStageId(id)
+    const source = input && typeof input === 'object' ? input : {}
+    if (canonical === 'castplot') {
+        const cast = normalizeCast(source)
+        const setupSource = source.plotSetup && typeof source.plotSetup === 'object'
+            ? source.plotSetup
+            : source
+        return { ...cast, plotSetup: normalizePlotSetup(setupSource) }
+    }
+    if (canonical === 'opening') {
+        const base = {}
+        for (const field of STAGE_FIELDS.opening || []) {
+            if (field.key.includes('.')) continue
+            base[field.key] = field.type === 'list' ? asList(source[field.key]) : str(source[field.key])
         }
+        return { ...base, ...normalizeOpeningWorldStory(source) }
     }
     const data = {}
-    for (const field of STAGE_FIELDS[id] || []) {
+    for (const field of STAGE_FIELDS[canonical] || []) {
         data[field.key] = field.type === 'list' ? asList(source[field.key]) : str(source[field.key])
     }
     return data
@@ -196,9 +241,12 @@ function mergeValue(base, incoming) {
 }
 
 export function mergeStageData(id, base, incoming) {
+    const canonical = canonicalStageId(id)
     const a = normalizeStageData(id, base)
     const b = normalizeStageData(id, incoming)
-    if (id === 'characters') return mergeCast(a, b)
+    if (canonical === 'castplot') {
+        return { ...mergeCast(a, b), plotSetup: mergeValue(a.plotSetup, b.plotSetup) }
+    }
     return mergeValue(a, b)
 }
 
@@ -261,12 +309,24 @@ export function buildPlotFromBible(bibleInput, context = {}) {
     const draft = ctx.draft && typeof ctx.draft === 'object' ? ctx.draft : {}
 
     // Sumber data stage (bentuk architect) vs draft plot (bentuk frontend).
-    const description = ctx.description && typeof ctx.description === 'object' ? ctx.description : draft
-    const core = ctx.core && typeof ctx.core === 'object' ? ctx.core : {}
-    const beginning = ctx.beginning && typeof ctx.beginning === 'object' ? ctx.beginning : {}
-    const castSource = ctx.cast && typeof ctx.cast === 'object'
-        ? (Array.isArray(ctx.cast.characters) ? ctx.cast.characters : [])
-        : []
+    // Bentuk baru (4 stage) didahulukan; bentuk lama (6 stage) tetap dibaca
+    // agar draft lama, test lama, dan panggilan server lama tidak pecah.
+    const premiseCtx = ctx.premise && typeof ctx.premise === 'object' ? ctx.premise : {}
+    const openingCtx = ctx.opening && typeof ctx.opening === 'object' ? ctx.opening : {}
+    const castplotCtx = ctx.castplot && typeof ctx.castplot === 'object' ? ctx.castplot : {}
+    const hasPremiseField = Object.keys(premiseCtx).length > 0
+    const hasOpeningField = Object.keys(openingCtx).length > 0
+    const description = hasPremiseField
+        ? premiseCtx
+        : (ctx.description && typeof ctx.description === 'object' ? ctx.description : draft)
+    const core = hasPremiseField
+        ? premiseCtx
+        : (ctx.core && typeof ctx.core === 'object' ? ctx.core : {})
+    const beginning = hasOpeningField
+        ? openingCtx
+        : (ctx.beginning && typeof ctx.beginning === 'object' ? ctx.beginning : {})
+    const castCtx = Object.keys(castplotCtx).length ? castplotCtx : (ctx.cast && typeof ctx.cast === 'object' ? ctx.cast : null)
+    const castSource = castCtx && Array.isArray(castCtx.characters) ? castCtx.characters : []
     const stageCharacters = castSource.length
         ? castSource
         : Array.isArray(ctx.characters)
@@ -325,16 +385,33 @@ export function buildPlotFromBible(bibleInput, context = {}) {
  * (fallback tanpa AI). Kanonik st-core — frontend tidak lagi merakit
  * bible sendiri dari state.
  *
- * @param {object} stagesData - { description, core, beginning, backstory, characters, plot }
+ * @param {object} stagesData - { premise, opening, castplot } (baru) atau
+ *   { description, core, beginning, backstory, characters, plot } (lama)
  * @returns {any} bible ternormalisasi
  */
 export function buildSyntheticBible(stagesData = {}) {
-    const description = stagesData.description && typeof stagesData.description === 'object' ? stagesData.description : {}
-    const core = stagesData.core && typeof stagesData.core === 'object' ? stagesData.core : {}
-    const beginning = stagesData.beginning && typeof stagesData.beginning === 'object' ? stagesData.beginning : {}
-    const backstory = stagesData.backstory && typeof stagesData.backstory === 'object' ? stagesData.backstory : { world: {}, story: {} }
-    const cast = stagesData.characters && typeof stagesData.characters === 'object' ? stagesData.characters : {}
-    const plotStage = stagesData.plot && typeof stagesData.plot === 'object' ? stagesData.plot : {}
+    // Bentuk baru (4 stage) didahulukan; bentuk lama tetap sebagai fallback.
+    const premise = stagesData.premise && typeof stagesData.premise === 'object' ? stagesData.premise : {}
+    const opening = stagesData.opening && typeof stagesData.opening === 'object' ? stagesData.opening : {}
+    const castplot = stagesData.castplot && typeof stagesData.castplot === 'object' ? stagesData.castplot : {}
+    const description = premise.concept !== undefined || premise.genre !== undefined
+        ? premise
+        : (stagesData.description && typeof stagesData.description === 'object' ? stagesData.description : {})
+    const core = premise.premise !== undefined || premise.mainConflict !== undefined
+        ? premise
+        : (stagesData.core && typeof stagesData.core === 'object' ? stagesData.core : {})
+    const beginning = opening.openingSituation !== undefined || opening.hook !== undefined
+        ? opening
+        : (stagesData.beginning && typeof stagesData.beginning === 'object' ? stagesData.beginning : {})
+    const backstory = opening.world || opening.story
+        ? opening
+        : (stagesData.backstory && typeof stagesData.backstory === 'object' ? stagesData.backstory : { world: {}, story: {} })
+    const cast = Object.keys(castplot).length
+        ? castplot
+        : (stagesData.characters && typeof stagesData.characters === 'object' ? stagesData.characters : {})
+    const plotStage = castplot.plotSetup && typeof castplot.plotSetup === 'object'
+        ? castplot.plotSetup
+        : (stagesData.plot && typeof stagesData.plot === 'object' ? stagesData.plot : {})
 
     return normalizeBible({
         storyOverview: str(description.concept) || str(core.premise) || 'Ringkasan belum diisi.',

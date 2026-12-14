@@ -205,12 +205,12 @@ export async function handleGenerate(event: any, user = 'default') {
         presencePenalty: presence_penalty,
       })
   if (repetition.text) {
-    // Guard hanya menaikkan penalty sedikit dari nilai user. JANGAN sentuh
-    // temperature di sini: repetition guard lama menaikkan suhu ke minimum
-    // 0.8 — pada setting user 1,2 itu tidak masalah, tetapi pada setting
-    // rendah ia memaksa suhu tinggi dan memicu word-salad pada model kecil.
+    // Guard hanya menaikkan penalty sedikit dari nilai user, dan tidak
+    // pernah menaikkan temperature melewati ceiling instruktif (1,0):
+    // repetition guard lama menaikkan suhu ke minimum 0.8 diam-diam.
     sampling.frequencyPenalty = Math.max(0.3, Math.min(0.5, Number(sampling.frequencyPenalty || 0.2) + 0.1))
     sampling.presencePenalty = Math.max(0.1, Math.min(0.3, Number(sampling.presencePenalty || 0) + 0.05))
+    sampling.temperature = Math.min(1.0, Number(sampling.temperature || 0.8))
     ;(sampling as any).repetitionGuard = true
     ;(sampling as any).minP = 0.05
   }

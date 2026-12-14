@@ -36,7 +36,8 @@ test('prompt carries a language-following rule', () => {
   const built = buildChatPrompt(baseInput())
   const all = built.messages.map((m) => m.content).join('\n')
   assert.match(all, /same language as the user's latest message/i)
-  assert.match(all, /write in Indonesian/i)
+  assert.match(all, /ENTIRE reply|write fully in Indonesian/i)
+  assert.match(all, /no English words|no code-switching/i)
 })
 
 test('context exposes token breakdown per component', () => {

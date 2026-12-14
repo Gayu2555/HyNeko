@@ -17,7 +17,15 @@ export const CAST_SCHEMAS = {
     ensemble: CAST_SCHEMA,
 }
 
+// Skema per stage baru (4 stage). Stage castplot memuat cast + plotSetup
+// sebagai satu payload agar saran tokoh dan alur datang bersamaan.
+export const CASTPLOT_SCHEMA = '{"characters":[{"name":"","role":"","status":"active","description":""}],"relationships":[{"sourceId":"","targetId":"","type":"","status":"","mutualFeelings":"","hiddenFeelings":"","development":""}],"factions":[{"name":"","description":"","objectives":"","leadership":"","members":[""]}],"scenes":[{"title":"","location":"","presentIds":[""],"absentIds":[""],"events":""}],"plotSetup":{"structure":"","mainArc":"","details":""}}'
+
 export const STAGE_SCHEMA = {
+    premise: '{"genre":"","subgenre":"","setting":"","timePeriod":"","atmosphere":"","narrativeStyle":"","concept":"","direction":"","premise":"","mainConflict":"","theme":"","narrativeDirection":"","stakes":"","dramaticQuestion":""}',
+    opening: '{"openingSituation":"","initialCircumstances":"","incitingIncident":"","firstEncounter":"","firstConflict":"","hook":"","world":{"history":"","society":"","politics":"","economy":"","technology":"","events":"","rules":""},"story":{"precedingEvents":"","relationships":"","pastConflicts":"","incidents":"","secrets":"","unresolved":"","circumstances":""}}',
+    castplot: CASTPLOT_SCHEMA,
+    // Alias lama tetap terbaca agar test/panggilan lama tidak pecah.
     description: '{"genre":"","subgenre":"","setting":"","timePeriod":"","atmosphere":"","narrativeStyle":"","concept":"","direction":""}',
     core: '{"premise":"","mainConflict":"","theme":"","narrativeDirection":"","stakes":"","dramaticQuestion":""}',
     beginning: '{"openingSituation":"","initialCircumstances":"","incitingIncident":"","firstEncounter":"","firstConflict":"","hook":""}',

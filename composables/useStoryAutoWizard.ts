@@ -5,7 +5,7 @@
 
 import { computed, nextTick, ref, watch } from 'vue'
 // @ts-ignore - pure JS metadata shared with the server engine
-import { STORY_STAGES, STAGE_FIELDS, BIBLE_FIELDS, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/index.js'
+import { STORY_STAGES, STAGE_FIELDS, BIBLE_FIELDS, canonicalStageId, normalizeBible, plotFieldsFromBible } from '~~/packages/st-core/src/index.js'
 import type { StoryIssue, StorySuggestion } from '~/composables/useApi'
 
 export function useStoryAutoWizard() {
@@ -63,7 +63,7 @@ export function useStoryAutoWizard() {
   }
   const visibleSuggestions = computed(() => {
     const list = st.value.suggestions.filter((s) => !st.value.dismissed.includes(s.id))
-    if (currentStage.value !== 'characters') return list
+    if (currentStage.value !== 'castplot') return list
     const kind = CAST_TAB_KIND[castTab.value]
     return list.filter((s) => !s.kind || s.kind === 'ensemble' || s.kind === kind)
   })
@@ -184,7 +184,7 @@ export function useStoryAutoWizard() {
 
   async function generateEnsemble() {
     combineSelection.value = []
-    const ok = await suggest('characters', 2, 'ensemble')
+    const ok = await suggest('castplot', 2, 'ensemble')
     if (ok) show('Saran ensemble dibuat', 'success')
     else if (!error.value) error.value = 'AI tidak mengembalikan ensemble. Coba lagi.'
   }
@@ -205,8 +205,7 @@ export function useStoryAutoWizard() {
   }
 
   function goNext() {
-    if (currentStage.value === 'plot') goToStage('review')
-    else if (currentStage.value === 'review') goToStage('bible')
+    if (currentStage.value === 'castplot') goToStage('bible')
     else if (currentIndex.value < stages.length - 1) nextStage()
   }
 
@@ -233,17 +232,16 @@ export function useStoryAutoWizard() {
   }
 
   function reviewStage(issue: StoryIssue) {
-    const target = stages.some((s) => s.id === issue.stage) ? issue.stage : 'plot'
+    const target = stages.some((s) => s.id === canonicalStageId(issue.stage)) ? canonicalStageId(issue.stage) : 'castplot'
     stageState(target).custom = issue.recommendation || issue.problem
     goToStage(target)
     show('Rekomendasi dimasukkan ke arahan custom', 'info')
   }
 
   async function doReview() {
-    if (st.value.skipped) clearSkip('review')
     const ok = await runReview()
     if (ok) show('Review konsistensi selesai', 'success')
-    else if (!error.value) error.value = 'AI tidak mengembalikan hasil review. Coba lagi atau lewati review.'
+    else if (!error.value) error.value = 'AI tidak mengembalikan hasil review. Coba lagi atau lanjutkan tanpa review.'
   }
 
   async function doGenerateBible() {
@@ -418,27 +416,25 @@ export function useStoryAutoWizard() {
   }
 
   function stageSummary(id: string) {
-    const data = state.stages[id]?.data || {}
+    const canonical = canonicalStageId(id)
+    const data = state.stages[canonical]?.data || {}
     let text = ''
-    if (id === 'description') text = data.concept || [data.genre, data.setting].filter(Boolean).join(' · ')
-    else if (id === 'core') text = data.premise || data.mainConflict || ''
-    else if (id === 'beginning') text = data.hook || data.openingSituation || ''
-    else if (id === 'backstory') text = data.world?.history || data.story?.precedingEvents || ''
-    else if (id === 'characters') {
+    if (canonical === 'premise') text = data.premise || data.concept || [data.genre, data.setting].filter(Boolean).join(' · ')
+    else if (canonical === 'opening') text = data.hook || data.openingSituation || data.world?.history || data.story?.precedingEvents || ''
+    else if (canonical === 'castplot') {
       const names = (data.characters || []).map((c: any) => c.name).filter(Boolean).join(', ')
       const extra = `${(data.relationships || []).length} relasi · ${(data.factions || []).length} faksi · ${(data.scenes || []).length} scene`
-      text = names ? `${names} · ${extra}` : extra
+      const arc = data.plotSetup?.mainArc || data.plotSetup?.structure || ''
+      text = [names ? `${names} · ${extra}` : extra, arc].filter(Boolean).join(' · ')
     }
-    else if (id === 'plot') text = data.mainArc || data.structure || ''
-    else if (id === 'review') text = state.review?.summary || ''
-    else if (id === 'bible') text = state.bible?.storyOverview || ''
+    else if (id === 'bible') text = state.review ? (state.review.summary || `${state.review.issues.length} temuan`) : (state.bible?.storyOverview || '')
     return String(text || '').replace(/\s+/g, ' ').slice(0, 160)
   }
 
   function stageDecision(id: string) {
-    if (id === 'review') return state.review ? 'Review selesai' : 'Belum dijalankan'
-    if (id === 'bible') return state.bible ? 'Siap disimpan' : 'Belum dibuat'
-    const entry = state.stages[id]
+    const canonical = canonicalStageId(id)
+    if (canonical === 'bible') return state.bible ? 'Siap disimpan' : 'Belum dibuat'
+    const entry = state.stages[canonical]
     if (!entry) return ''
     if (entry.skipped) return 'Dilewati'
     if (entry.decision === 'accepted') return 'Saran diterima'

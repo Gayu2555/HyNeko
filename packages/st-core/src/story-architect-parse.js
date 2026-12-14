@@ -4,7 +4,7 @@
 // derivePlot di bawah HANYA delegasi tipis ke sana.
 
 import { mergeCast, normalizeCast } from './story-cast.js'
-import { buildPlotFromBible } from './story-stages.js'
+import { buildPlotFromBible, canonicalStageId } from './story-stages.js'
 import {
     emptyStageData,
     normalizeBible,
@@ -107,18 +107,23 @@ export function salvageArrayObjects(text, keys = []) {
 }
 
 function payloadFromSuggestion(stage, suggestion) {
-    if (suggestion?.payload && typeof suggestion.payload === 'object') return normalizeStageData(stage.id, suggestion.payload)
-    if (suggestion?.data && typeof suggestion.data === 'object') return normalizeStageData(stage.id, suggestion.data)
-    if (stage.id === 'characters') return normalizeStageData('characters', suggestion)
-    if (stage.id === 'backstory') {
-        return normalizeStageData('backstory', { world: suggestion?.world, story: suggestion?.story })
+    const canonical = canonicalStageId(stage.id)
+    if (suggestion?.payload && typeof suggestion.payload === 'object') return normalizeStageData(canonical, suggestion.payload)
+    if (suggestion?.data && typeof suggestion.data === 'object') return normalizeStageData(canonical, suggestion.data)
+    if (canonical === 'castplot') return normalizeStageData('castplot', suggestion)
+    if (canonical === 'opening') {
+        return normalizeStageData('opening', {
+            ...suggestion,
+            world: suggestion?.world,
+            story: suggestion?.story,
+        })
     }
-    const base = emptyStageData(stage.id)
+    const base = emptyStageData(canonical)
     const picked = {}
     for (const key of Object.keys(base)) {
         if (suggestion?.[key] !== undefined) picked[key] = suggestion[key]
     }
-    return normalizeStageData(stage.id, picked)
+    return normalizeStageData(canonical, picked)
 }
 
 function hasValue(value) {
@@ -128,10 +133,11 @@ function hasValue(value) {
 }
 
 function normalizeSuggestion(stage, entry, index, substage = '') {
+    const canonical = canonicalStageId(stage.id)
     const suggestion = entry && typeof entry === 'object' ? entry : {}
     const payload = payloadFromSuggestion(stage, suggestion)
     let kind = ''
-    if (stage.id === 'characters') {
+    if (canonical === 'castplot') {
         const present = [
             payload.characters?.length ? 'character' : '',
             payload.relationships?.length ? 'relationship' : '',
@@ -141,7 +147,7 @@ function normalizeSuggestion(stage, entry, index, substage = '') {
         kind = substage || (present.length > 1 ? 'ensemble' : present[0] || 'ensemble')
     }
     return {
-        id: `${stage.id}-${str(suggestion.id) || index}`,
+        id: `${canonical}-${str(suggestion.id) || index}`,
         title: str(suggestion.title || suggestion.name) || `${stage.title} option ${index + 1}`,
         description: str(suggestion.description || suggestion.summary || suggestion.logline),
         why: str(suggestion.why || suggestion.fit || suggestion.reason),
@@ -192,7 +198,7 @@ function normalizePlot(plot, bible, context = {}) {
     }
 }
 
-export function parseArchitectOutput(text, { stage = 'description', action = 'suggest', context = {}, substage = '' } = {}) {
+export function parseArchitectOutput(text, { stage = 'premise', action = 'suggest', context = {}, substage = '' } = {}) {
     const source = str(text)
     const meta = stageById(stage)
     let data = parseJsonLoose(source)
@@ -250,7 +256,7 @@ export function parseArchitectOutput(text, { stage = 'description', action = 'su
         const issues = (Array.isArray(data.issues) ? data.issues : Array.isArray(data.problems) ? data.problems : [])
             .map((issue) => ({
                 severity: severity(issue?.severity),
-                stage: ['description', 'core', 'beginning', 'backstory', 'characters', 'plot'].includes(issue?.stage) ? issue.stage : 'plot',
+                stage: ['premise', 'opening', 'castplot'].includes(canonicalStageId(issue?.stage)) ? canonicalStageId(issue?.stage) : 'castplot',
                 problem: str(issue?.problem || issue?.issue || issue?.description),
                 recommendation: str(issue?.recommendation || issue?.fix || issue?.suggestion),
             }))
@@ -262,7 +268,10 @@ export function parseArchitectOutput(text, { stage = 'description', action = 'su
     const bibleSource = data?.bible || data?.storyBible || data?.story_bible || (data && typeof data === 'object' ? data : null)
     if (!bibleSource) return null
     const bible = normalizeBible(bibleSource)
-    const approved = normalizeCast(context.cast || { characters: context.characters || [] })
+    const approvedSource = context.castplot && typeof context.castplot === 'object'
+        ? context.castplot
+        : (context.cast || { characters: context.characters || [] })
+    const approved = normalizeCast(approvedSource)
     const modelCast = normalizeCast(bibleSource)
     const merged = mergeCast(approved, modelCast)
     bible.characters = merged.characters.filter((character) => character.name)

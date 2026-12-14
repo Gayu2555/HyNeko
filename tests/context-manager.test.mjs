@@ -21,8 +21,10 @@ test('fitHistory keeps the newest messages and preserves chronological order', (
   const result = fitHistory(history, { budget: Math.ceil(full / 3), baseTokens: 0, safety: 0 })
   assert.ok(result.messages.length < history.length)
   assert.ok(result.dropped > 0)
-  const last = result.messages[result.messages.length - 1]
-  assert.equal(last.content, history[history.length - 1].content)
+  // E3 pin: pesan pembuka dipin (4 pertama bila muat) — yang dibuang dari
+  // tengah. Pesan terbaru tetap harus ikut bila muat setelah pin.
+  assert.equal(result.messages[0].content, history[0].content)
+  assert.ok(result.messages.some((m) => m.content === history[history.length - 1].content))
   assert.ok(result.used <= Math.ceil(full / 3))
 })
 

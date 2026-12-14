@@ -3,7 +3,7 @@
 
 import { buildChatPrompt } from './prompt-builder.js'
 import { countMessages, countText, resolveBudget } from './context-manager.js'
-import { STORY_STAGES } from './story-stages.js'
+import { STORY_STAGES, canonicalStageId } from './story-stages.js'
 import {
     ACTION_MAX_TOKENS,
     BIBLE_SCHEMA,
@@ -17,7 +17,12 @@ import {
 export { ACTION_MAX_TOKENS } from './story-architect-schemas.js'
 
 export function stageById(id) {
-    return STORY_STAGES.find((stage) => stage.id === id) || STORY_STAGES[0]
+    const canonical = canonicalStageId(id)
+    return STORY_STAGES.find((stage) => stage.id === canonical) || STORY_STAGES[0]
+}
+
+export function isCastStage(stageId) {
+    return canonicalStageId(stageId) === 'castplot'
 }
 
 export function castRules(substage = 'ensemble') {
@@ -29,9 +34,13 @@ export function castRules(substage = 'ensemble') {
 }
 
 export function schemaFor(stage, substage) {
-    return stage.id === 'characters'
-        ? CAST_SCHEMAS[substage] || CAST_SCHEMAS.ensemble
-        : STAGE_SCHEMA[stage.id]
+    if (isCastStage(stage.id)) {
+        // Castplot ensemble memakai skema gabungan cast+plotSetup; falsi
+        // substage fokus tetap memakai skema cast lama agar payload ramping.
+        if (substage && substage !== 'ensemble') return CAST_SCHEMAS[substage] || CAST_SCHEMAS.ensemble
+        return STAGE_SCHEMA.castplot
+    }
+    return STAGE_SCHEMA[stage.id]
 }
 
 function systemPrompt(action, stage, substage = 'ensemble') {
@@ -52,7 +61,7 @@ function systemPrompt(action, stage, substage = 'ensemble') {
             COMMON_RULES,
             'Act as a consistency reviewer. Do not rewrite the story.',
             'Find contradictions between stages, inconsistent character motivations, conflicting history, logic gaps, character knowledge inconsistencies, plot holes, and mismatches between the opening and the narrative direction.',
-            'Output schema: {"summary":"...","issues":[{"severity":"low|medium|high","stage":"description|core|beginning|backstory|characters|plot","problem":"...","recommendation":"..."}]}',
+            'Output schema: {"summary":"...","issues":[{"severity":"low|medium|high","stage":"premise|opening|castplot","problem":"...","recommendation":"..."}]}',
             'Return at most 8 issues. If none, return {"summary":"No major issues found.","issues":[]}.',
         ].join('\n')
     }
@@ -71,7 +80,11 @@ function systemPrompt(action, stage, substage = 'ensemble') {
     }
     if (action === 'custom') {
         const schema = schemaFor(stage, substage)
-        const rules = stage.id === 'characters' ? castRules(substage) : []
+        const rules = isCastStage(stage.id) ? castRules(substage)
+            : [
+                ...(stage.id === 'opening' ? ['Keep every opening/world/story field <= 30 words; do not invent unnecessary lore.'] : []),
+                ...(stage.id === 'premise' ? ['Keep every field <= 30 words.'] : []),
+            ]
         return [
             COMMON_RULES,
             `Current stage: ${stage.title} (${stage.subtitle}). Focus: ${substage}.`,
@@ -84,10 +97,12 @@ function systemPrompt(action, stage, substage = 'ensemble') {
     }
     const schema = schemaFor(stage, substage)
     const stageRules = []
-    if (stage.id === 'characters') stageRules.push(...castRules(substage))
-    if (stage.id === 'plot') stageRules.push('Keep structure/mainArc short; put secondary arcs, major events, character arcs, conflicts, turning points, hooks, directions, ensemble/parallel/converging points into one details field (<= 160 words).')
-    if (stage.id === 'backstory') stageRules.push('Keep every field <= 30 words and do not invent unnecessary lore.')
-    if (stage.id === 'description' || stage.id === 'core' || stage.id === 'beginning') stageRules.push('Keep every field <= 30 words.')
+    if (isCastStage(stage.id)) {
+        stageRules.push(...castRules(substage))
+        stageRules.push('Also fill plotSetup: keep structure/mainArc short; put secondary arcs, major events, character arcs, conflicts, turning points, hooks, directions, ensemble/parallel/converging points into one details field (<= 160 words).')
+    }
+    if (stage.id === 'opening') stageRules.push('Keep every opening/world/story field <= 30 words and do not invent unnecessary lore.')
+    if (stage.id === 'premise') stageRules.push('Keep every field <= 30 words.')
     return [
         COMMON_RULES,
         `Current stage: ${stage.title} (${stage.subtitle}). Focus: ${substage}.`,
@@ -168,7 +183,7 @@ export function shortenStrings(value, maxLen) {
 
 export function compactCast(cast) {
     if (!cast || typeof cast !== 'object') return cast
-    return {
+    const compact = {
         characters: (cast.characters || []).map((c) => ({
             id: c.id, name: c.name, role: c.role, status: c.status || c.currentStatus,
             description: c.description || c.personality,
@@ -186,6 +201,11 @@ export function compactCast(cast) {
             presentIds: s.presentIds, absentIds: s.absentIds, events: s.events,
         })),
     }
+    // Castplot membawa plotSetup bersama cast — pertahankan ringkasnya.
+    if (cast.plotSetup && typeof cast.plotSetup === 'object') {
+        compact.plotSetup = { structure: cast.plotSetup.structure, mainArc: cast.plotSetup.mainArc }
+    }
+    return compact
 }
 
 export function compactContext(context, maxTokens) {
@@ -216,11 +236,14 @@ export function compactContext(context, maxTokens) {
     }
     return {
         context: prune({
+            premise: work.premise,
+            opening: work.opening,
             description: work.description,
             core: work.core,
             beginning: work.beginning,
             characters: (work.characters || []).slice(0, 8),
             cast: work.cast ? compactCast(work.cast) : undefined,
+            castplot: work.castplot ? compactCast(work.castplot) : undefined,
         }) || {},
         compacted: true,
     }
@@ -229,7 +252,7 @@ export function compactContext(context, maxTokens) {
 export function buildArchitectPrompt(input = {}) {
     const {
         action = 'suggest',
-        stage = 'description',
+        stage = 'premise',
         substage = 'ensemble',
         context = {},
         input: userInput = '',

@@ -53,11 +53,12 @@ onBeforeUnmount(() => {
   <div ref="root" class="relative">
     <button
       v-if="trigger"
-      class="flex items-center gap-0.5 text-sm"
+      type="button"
+      class="relative z-20 flex shrink-0 items-center gap-0.5 rounded-full p-1.5 text-sm"
       :class="buttonClass"
       :aria-label="label"
       :aria-expanded="open"
-      @click="open = !open"
+      @click.stop="open = !open"
     >
       <slot name="trigger" />
     </button>
@@ -80,7 +81,7 @@ onBeforeUnmount(() => {
     >
       <div
         v-if="open"
-        class="absolute z-50 min-w-[184px] overflow-hidden rounded-xl border border-line bg-card py-1 shadow-2xl"
+        class="absolute z-[60] min-w-[184px] overflow-hidden rounded-xl border border-line bg-card py-1 shadow-2xl"
         :class="[
           drop === 'up' ? 'bottom-full mb-1' : 'top-full mt-1',
           align === 'right' ? 'right-0' : 'left-0',
