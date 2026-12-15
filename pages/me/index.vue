@@ -63,7 +63,7 @@ const menuItems = computed(() => [
       <IconMenu :items="menuItems" :icon="Menu" :size="24" label="Account menu" button-class="text-white" />
     </header>
 
-    <div class="space-y-3 p-4">
+    <div class="space-y-3 p-4 lg:mx-auto lg:w-full lg:max-w-3xl">
       <!-- akun -->
       <section class="rounded-2xl bg-card p-4">
         <template v-if="account">

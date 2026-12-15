@@ -11,7 +11,7 @@ const {
   editingId, editText, renamingId, renameText, avatarKey, inputEl,
   responseOptionsOn, showSaved, savedBookmarks, savedSnapshots,
   responseOptions, openingGenerating, chatSpeakers, worldAuto, worldInterval, pulsing,
-  macros, cropOpen, cropSrc, cropSourceType, pluginOn,
+  macros, cropOpen, cropSrc, cropSourceType, pluginOn, toggleSettingsPanel, closeTransientPanels,
   scrollBottom, send, pickResponseOption, cleanRepeatedReplies, stopGeneration,
   snapshot, bookmark, loadSavedItems, restoreBookmark, restoreSnapshot,
   editLast, insertAtCursor, magic, regenerate,
@@ -20,6 +20,14 @@ const {
   loadHistory, startRename, saveRename, removeChat,
   onAvatarPick, closeCropper, onCropConfirm, createFirstMessage,
 } = useChatSession()
+
+// Escape menutup panel header chat satu per satu; panel lain (sheet/drawer)
+// sudah menangani Escape-nya sendiri. Item 4 overlay UI.
+function onChatPanelKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeTransientPanels()
+}
+onMounted(() => document.addEventListener('keydown', onChatPanelKey))
+onUnmounted(() => document.removeEventListener('keydown', onChatPanelKey))
 </script>
 <template>
   <div class="flex h-full flex-col bg-ink">
@@ -27,7 +35,7 @@ const {
       <button class="icon-btn relative z-10" aria-label="Back" @click="goBack"><ChevronLeft :size="24" /></button>
       <h1 class="min-w-0 flex-1 truncate text-base font-bold">{{ title }}</h1>
       <span class="mr-1 text-[10px]" :class="status === 'terhubung' ? 'text-emerald-400' : 'text-muted'">{{ status }}</span>
-      <button class="icon-btn" aria-label="Settings" @click="showSettings = !showSettings"><Settings :size="20" /></button>
+      <button class="icon-btn" aria-label="Settings" @click="toggleSettingsPanel"><Settings :size="20" /></button>
       <button class="icon-btn" aria-label="Chat menu" @click="drawer = true"><Menu :size="22" /></button>
       <button class="icon-btn" aria-label="Chat history" @click="loadHistory"><Clock :size="20" /></button>
       <button class="icon-btn" aria-label="Bookmarks and snapshots" @click="loadSavedItems"><Bookmark :size="20" /></button>
@@ -149,7 +157,7 @@ const {
       </div>
     </section>
 
-    <div ref="scroller" class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-3">
+    <div ref="scroller" class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-3 lg:[&>*]:mx-auto lg:[&>*]:max-w-3xl">
       <div v-if="!messages.length" class="py-16 text-center text-sm text-muted">
         <p v-if="openingGenerating">Menyiapkan first message (narasi + karakter)â€¦</p>
         <template v-else>
@@ -179,7 +187,7 @@ const {
       </template>
     </div>
 
-    <div v-if="responseOptions.length && !loading" class="border-t border-line bg-ink px-3 py-2">
+    <div v-if="responseOptions.length && !loading" class="border-t border-line bg-ink px-3 py-2 lg:[&>*]:mx-auto lg:[&>*]:max-w-3xl">
       <p class="mb-1.5 text-[11px] font-semibold text-muted">Suggested replies</p>
       <div class="flex gap-2 overflow-x-auto pb-1">
         <button
@@ -192,7 +200,7 @@ const {
     </div>
 
     <footer class="bg-ink pb-[env(safe-area-inset-bottom)]">
-      <div class="flex items-center justify-between px-3 py-2">
+      <div class="flex items-center justify-between px-3 py-2 lg:mx-auto lg:max-w-3xl">
         <button v-if="pluginOn('images')" class="flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-xs font-medium" @click="snapshot"><ImagePlus :size="16" /> Snapshot</button>
         <div class="flex gap-2">
           <button class="grid h-9 w-9 place-items-center rounded-full border border-line" aria-label="Stop generating" @click="stopGeneration"><Siren :size="16" /></button>
@@ -201,7 +209,7 @@ const {
           <button class="grid h-9 w-9 place-items-center rounded-full border border-line" aria-label="Regenerate" :disabled="loading" @click="regenerate"><RotateCcw :size="16" /></button>
         </div>
       </div>
-      <div class="relative z-20 mx-3 mb-3 flex items-center gap-2 rounded-full bg-panel p-1.5">
+      <div class="relative z-20 mx-3 mb-3 flex items-center gap-2 rounded-full bg-panel p-1.5 lg:mx-auto lg:max-w-3xl">
         <input ref="inputEl" v-model="draft" type="text" placeholder="Enter text" class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" @keydown.enter="send" />
         <IconMenu
           trigger

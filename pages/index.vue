@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search } from 'lucide-vue-next'
+import { Search, ChevronLeft, ChevronRight, Bell } from 'lucide-vue-next'
 import { useLibrary } from '~/composables/useLibrary'
 import { useRecentSearches } from '~/composables/useApp'
 import { rankStories, type DiscoveryMode } from '~/composables/useDiscovery'
@@ -34,6 +34,38 @@ onMounted(async () => {
   await load()
   clock.value = Date.now()
 })
+
+// Banner carousel desktop (gaya Zeta): slide dari cerita teratas.
+// coverImage adalah key object-storage — resolusi lewat cache bersama,
+// sama seperti StoryCard (bukan URL mentah).
+const { getObjectDataUrl } = useApi()
+const bannerUrls = ref<Record<string, string>>({})
+const bannerIndex = ref(0)
+const banners = computed(() => visibleStories.value.slice(0, 6))
+const bannerTimer = ref<ReturnType<typeof setInterval> | null>(null)
+function nextBanner() {
+  if (!banners.value.length) return
+  bannerIndex.value = (bannerIndex.value + 1) % banners.value.length
+}
+function prevBanner() {
+  if (!banners.value.length) return
+  bannerIndex.value = (bannerIndex.value - 1 + banners.value.length) % banners.value.length
+}
+onMounted(() => {
+  bannerTimer.value = setInterval(() => { if (!document.hidden) nextBanner() }, 5000)
+  const resolveBanners = banners.value
+  void Promise.all(resolveBanners.map(async (s) => {
+    if (!s.coverImage) return
+    try {
+      const url = await getObjectDataUrl(s.coverImage)
+      if (url) bannerUrls.value = { ...bannerUrls.value, [s.id]: url }
+    } catch { /* gradient tetap tampil */ }
+  }))
+})
+onUnmounted(() => {
+  if (bannerTimer.value) clearInterval(bannerTimer.value)
+  bannerTimer.value = null
+})
 </script>
 
 <template>
@@ -51,7 +83,7 @@ onMounted(async () => {
         </div>
         <div class="flex items-center gap-1">
           <NuxtLink to="/search" class="icon-btn" aria-label="Search"><Search :size="20" /></NuxtLink>
-
+          <span class="icon-btn hidden cursor-default lg:grid" aria-hidden="true"><Bell :size="20" /></span>
         </div>
       </div>
 
@@ -62,6 +94,29 @@ onMounted(async () => {
       </div>
       <p class="pb-2 text-[11px] text-muted">{{ hint }}</p>
     </header>
+
+    <!-- Banner carousel: hanya desktop (lg+), gaya Zeta. Mobile tidak berubah. -->
+    <section v-if="!isRanking && banners.length" class="relative mx-4 mb-4 hidden overflow-hidden rounded-2xl lg:block" aria-label="Featured stories">
+      <div class="flex transition-transform duration-500 ease-out" :style="{ transform: `translateX(-${bannerIndex * 100}%)` }">
+        <NuxtLink
+          v-for="(s, i) in banners"
+          :key="s.id"
+          :to="`/story/${s.id}`"
+          class="relative block aspect-[21/6] w-full shrink-0 overflow-hidden bg-card"
+        >
+          <div class="absolute inset-0 bg-gradient-to-r" :class="s.cover" />
+          <img v-if="bannerUrls[s.id]" :src="bannerUrls[s.id]" alt="" class="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+          <div class="absolute inset-x-0 bottom-0 p-5">
+            <p class="max-w-xl truncate text-xl font-black">{{ s.title }}</p>
+            <p class="mt-1 line-clamp-2 max-w-xl text-sm text-white/85">{{ s.desc }}</p>
+          </div>
+          <span class="absolute bottom-3 right-4 text-[11px] text-white/70">{{ i + 1 }}/{{ banners.length }}</span>
+        </NuxtLink>
+      </div>
+      <button class="absolute left-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white backdrop-blur hover:bg-black/70" aria-label="Banner sebelumnya" @click="prevBanner"><ChevronLeft :size="18" /></button>
+      <button class="absolute right-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white backdrop-blur hover:bg-black/70" aria-label="Banner berikutnya" @click="nextBanner"><ChevronRight :size="18" /></button>
+    </section>
 
     <ol v-if="isRanking" class="px-4 pb-4">
       <li v-if="!visibleStories.length" class="py-16 text-center text-sm text-muted">
@@ -76,7 +131,7 @@ onMounted(async () => {
         </NuxtLink>
       </li>
     </ol>
-    <div v-else class="grid grid-cols-2 gap-3 px-3 pb-4">
+    <div v-else class="grid grid-cols-2 gap-3 px-3 pb-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
       <p v-if="!visibleStories.length" class="col-span-2 py-16 text-center text-sm text-muted">
         No stories here yet. <NuxtLink to="/plots/new" class="text-brand-soft underline">Create one</NuxtLink>.
       </p>

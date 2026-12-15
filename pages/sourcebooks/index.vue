@@ -94,7 +94,7 @@ onMounted(load)
     </div>
 
     <p v-if="!list.length" class="py-40 text-center text-muted">No Sourcebooks created yet</p>
-    <ul v-else class="space-y-3 p-4">
+    <ul v-else class="grid gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl lg:grid-cols-2 xl:grid-cols-3">
       <li v-for="b in list" :key="b.title" class="flex items-center gap-2 rounded-xl bg-card px-4 py-3.5">
         <button class="flex min-w-0 flex-1 items-center gap-3 text-left" @click="openDetail(b)">
           <div class="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-panel text-brand-soft">

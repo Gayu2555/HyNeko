@@ -172,8 +172,8 @@ onMounted(loadPlots)
       <p class="mt-5 text-xs text-muted">Total {{ list.length }}</p>
       <p class="mt-1 text-lg font-bold">Message Count {{ total }}</p>
 
-      <ul class="mt-4">
-        <li v-for="p in visible" :key="p.id" class="flex items-center gap-3 py-3">
+      <ul class="mt-4 grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <li v-for="p in visible" :key="p.id" class="flex items-center gap-3 border-b border-white/5 py-3 lg:border-b-0">
           <div class="h-[52px] w-10 shrink-0 rounded bg-gradient-to-br" :class="p.avatar" />
           <NuxtLink :to="`/chat/${p.id}`" class="min-w-0 flex-1">
             <p class="truncate text-[15px] font-semibold">{{ p.title }}</p>

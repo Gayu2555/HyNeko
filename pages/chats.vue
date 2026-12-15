@@ -117,8 +117,8 @@ watch(chatRevision, loadChats)
         <span class="text-sm font-semibold text-white">Newest</span>
         <ChevronDown :size="14" class="text-muted" />
       </div>
-      <ul class="mt-2 divide-y divide-white/5">
-        <li v-for="c in chats" :key="c.id">
+      <ul class="mt-2 grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 lg:divide-y-0">
+        <li v-for="c in chats" :key="c.id" class="border-b border-white/5 lg:border-b-0">
           <NuxtLink :to="`/chat/${c.id}`" class="flex items-center gap-3 px-4 py-3 active:bg-white/5">
             <div class="relative h-12 w-11 shrink-0 overflow-hidden rounded-xl bg-card">
               <div class="absolute inset-0 bg-gradient-to-br" :class="c.coverClass || 'from-zinc-600 to-zinc-800'" />

@@ -42,7 +42,7 @@ onMounted(async () => {
       <button class="icon-btn" aria-label="Chats" @click="router.push('/chats')"><MessageCircleHeart :size="20" /></button>
     </header>
 
-    <div class="mt-3 space-y-5 border-t border-line p-4 pb-24">
+    <div class="mt-3 grid gap-5 border-t border-line p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-3xl lg:grid-cols-2">
       <p v-if="feedLoading" class="py-16 text-center text-sm text-muted">Memuat feed…</p>
       <template v-else-if="dbPosts.length">
         <article v-for="(p, i) in dbPosts" :key="'db' + i + '-' + p.updatedAt" class="rounded-xl bg-card p-4">

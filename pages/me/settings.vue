@@ -11,7 +11,7 @@ const { goBack } = useBack('/me')
       <button class="icon-btn text-white" aria-label="Back" @click="goBack"><ChevronLeft :size="24" /></button>
       <h1 class="flex-1 text-lg font-bold">Model Settings</h1>
     </header>
-    <div class="space-y-4 p-4">
+    <div class="space-y-4 p-4 lg:mx-auto lg:w-full lg:max-w-3xl">
       <section class="space-y-3 rounded-2xl bg-card p-4">
         <ModelSettingsPanel variant="full" />
       </section>

@@ -147,7 +147,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="min-h-full">
+  <div class="min-h-full lg:mx-auto lg:w-full lg:max-w-3xl">
     <header class="relative flex items-center justify-between px-3 py-3">
       <!-- relative + z-10: tombol harus di atas judul absolut, kalau tidak
            judul "Edit Profile" menutupi panah dan klikny tidak kena. -->

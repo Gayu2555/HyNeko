@@ -30,7 +30,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col">
+  <div class="flex min-h-full flex-col lg:mx-auto lg:w-full lg:max-w-3xl">
     <header class="flex items-center gap-2 px-4 py-3">
       <button class="icon-btn text-white" aria-label="Close" @click="router.push('/sourcebooks')"><X :size="24" /></button>
       <h1 class="flex-1 text-xl font-bold">Sourcebook</h1>

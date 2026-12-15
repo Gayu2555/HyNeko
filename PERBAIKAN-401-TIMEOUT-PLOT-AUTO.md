@@ -238,3 +238,17 @@ Jalur server (`server/api/handlers/prompt.ts:62-72`) memuat seluruh `plotDoc` ke
 - [x] Alias lama (description/core/beginning/backstory/characters/plot/review) dikanonikalisasi via canonicalStageId/LEGACY_STAGE_ALIASES di engine, server (story.ts), dan frontend (state/goToStage/suggest/custom). Draft localStorage 8-stage dimigrasi saat hydrate (mergeLegacyStageEntries: field lama digabung ke stage baru, cast digabung tanpa duplikat).
 - [x] Bentuk data lama tetap dibaca buildSyntheticBible/buildPlotFromBible (fallback) agar draft/test lama tidak pecah; bentuk baru didahulukan.
 - [x] Suite penuh: 234 pass, 0 fail, 2 skipped (236 tests). Test review fallback disesuaikan ke 'castplot' + test kanonisasi id baru.
+
+## VERIFIKASI LAPANGAN B — kerjakan di UI (centang bila lolos)
+
+> Semua item butuh Anda menjalankan aplikasi melawan provider nyata. Tandai [x] setelah lolos; bila gagal, salin pesan error/log server-nya ke saya.
+
+- [ ] **B1 — Model lambat tidak lagi di-abort di tengah.** Pakai model lambat (lokal/reasoning/context besar) di Create Plot Auto: biarkan generate berjalan >60 detik. Lolos bila selesai normal (bukan 'upstream tidak terjangkau'); bila macet total >600s baru gagal dengan pesan timeout yang jelas.
+- [ ] **B2 — Respons terpotong (length) yang recovered langsung tampil.** Pakai context kecil / model kecil di wizard sampai respons terpotong. Lolos bila saran/bible parsial tampil dengan notice 'Respons AI terpotong; sebagian data berhasil dipulihkan' — bukan menunggu retry lalu error total.
+- [ ] **B3 — Model thinking menghasilkan jawaban.** Pilih model reasoning (DeepSeek R1/Qwen thinking) di wizard. Lolos bila saran muncul (bukan 'provider tidak mengirim konten'); bila budget habis untuk berpikir, pesan harus menyebut reasoning + saran naikkan max output.
+- [ ] **B6 — Context kecil tidak selalu gagal length.** Set Context size 1024 di Model Settings, buat saran di wizard. Lolos bila saran selesai (lantai 1200 token bekerja), bukan selalu terpotong.
+- [ ] **B5 — Regenerate dua kali cepat memberi notice.** Klik Regenerate dua kali berurutan di wizard. Lolos bila muncul notice 'Request sebelumnya dibatalkan karena ada request baru' — bukan hang senyap.
+- [ ] **Draft per-user tidak bocor.** Buat draft wizard sebagai akun A, logout, login akun B (browser sama), buka wizard. Lolos bila wizard B kosong (bukan draft A); kembali ke A: draft A masih ada.
+- [ ] **Setelah simpan wizard membuka draft baru.** Selesaikan wizard sampai 'Simpan sebagai Plot', lalu buka /story/auto lagi. Lolos bila mulai dari stage Ide & Premis kosong (bukan draft lama) dan diarahkan ke tab Prompt editor.
+- [ ] **Bahasa/sampling (dari screenshot Dewi).** Di Model Settings turunkan Temperature ke <=1,0 (0,85 disarankan) dan Max output >=1024, kirim pesan yang sama. Lolos bila tidak ada kata Inggris nyelip ('Enough'/'apparently'), kalimat selesai utuh, dan motor tetap 'didorong pelan' (bukan berubah bunyi).
+- [ ] **Mode PC Zeta.** Lebarkan jendela >=1024px: sidebar ikon sempit di kiri, banner carousel di Home, grid kartu 6 kolom. Perkecil <1024px: kembali ke kolom 480px + bottom nav persis seperti semula.

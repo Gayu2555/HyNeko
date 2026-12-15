@@ -185,6 +185,7 @@ function onScroll(e: Event) {
     </header>
 
     <div class="min-h-0 flex-1 overflow-y-auto" @scroll="onScroll">
+      <div class="mx-auto w-full lg:max-w-3xl">
       <!-- cover -->
       <div class="relative aspect-[0.75] w-full overflow-hidden bg-gradient-to-br" :class="story.cover">
         <img v-if="coverImageUrl" :src="coverImageUrl" alt="" class="absolute inset-0 h-full w-full object-cover" />
@@ -352,10 +353,11 @@ function onScroll(e: Event) {
           </NuxtLink>
         </div>
       </section>
+      </div>
     </div>
 
     <!-- bottom bar -->
-    <footer class="flex items-center gap-4 border-t border-line bg-ink px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <footer class="flex items-center gap-4 border-t border-line bg-ink px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:mx-auto lg:w-full lg:max-w-3xl">
       <NuxtLink :to="`/chat/${story.id}`" class="grid h-12 flex-1 place-items-center rounded-xl bg-brand text-base font-bold active:scale-[.99]">
         Enter
       </NuxtLink>

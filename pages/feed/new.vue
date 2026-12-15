@@ -77,7 +77,7 @@ async function post() {
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col">
+  <div class="flex min-h-full flex-col lg:mx-auto lg:w-full lg:max-w-3xl">
     <header class="flex items-center gap-2 px-3 py-2.5">
       <button class="icon-btn text-white" aria-label="Close" @click="router.push('/feed')"><X :size="24" /></button>
       <h1 class="flex-1 text-lg font-bold">Feed</h1>

@@ -19,9 +19,7 @@ export function useChatSession() {
   const router = useRouter()
   const { goBack } = useBack('/chats')
   const id = String(route.params.id)
-const { goBack } = useBack('/chats')
-const id = String(route.params.id)
-const chatTitle = ref('')
+  const chatTitle = ref('')
 const title = computed(() => chatTitle.value || 'Chat')
 
 const { base, apiToken, loading, opts, blocks, contextUsage, worldState, chatRevision, worldPulse, worldUpdate, ping, generateStream, moveBlock, resetBlocks, loadChat, saveChat: saveChatDoc, listChatsMeta, listData, deleteChat, saveChatTitle, loadChatMeta, saveChatMeta, generateOpening, summarizeChat, uploadAvatar, saveDoc, loadDoc, listDocs, getObjectDataUrl, persist } = useApi()
@@ -458,8 +456,25 @@ async function bookmark() {
   show('Message bookmarked', 'success')
 }
 
+// Panel header chat saling eksklusif (Item 4 overlay UI): membuka satu
+// menutup yang lain, agar settings/history/saved tidak pernah tumpang
+// tindih di layar yang sama.
+function closeTransientPanels(except?: 'settings' | 'history' | 'saved') {
+  if (except !== 'settings') showSettings.value = false
+  if (except !== 'history') showHistory.value = false
+  if (except !== 'saved') showSaved.value = false
+}
+
+function toggleSettingsPanel() {
+  const next = !showSettings.value
+  closeTransientPanels(next ? 'settings' : undefined)
+  showSettings.value = next
+}
+
 async function loadSavedItems() {
-  showSaved.value = !showSaved.value
+  const next = !showSaved.value
+  closeTransientPanels(next ? 'saved' : undefined)
+  showSaved.value = next
   if (!showSaved.value) return
   try {
     const [bRows, sRows] = await Promise.all([
@@ -625,7 +640,9 @@ function setResponseOptions(on: boolean) {
 
 // History
 async function loadHistory() {
-  showHistory.value = !showHistory.value
+  const next = !showHistory.value
+  closeTransientPanels(next ? 'history' : undefined)
+  showHistory.value = next
   if (showHistory.value) {
     try {
       chatList.value = await listChatsMeta()
@@ -855,7 +872,7 @@ onMounted(async () => {
         draft, drawer, scroller, showSettings, showHistory, status, chatList,
         editingId, editText, renamingId, renameText, avatarKey, inputEl, controller,
         responseOptionsOn, showSaved, savedBookmarks, savedSnapshots,
-        responseOptions, plotPlugins, pluginOn, hasSavedChat, openingGenerating,
+        responseOptions, plotPlugins, pluginOn, toggleSettingsPanel, closeTransientPanels, hasSavedChat, openingGenerating,
         sourceDoc, sourceType, chatSpeakers, worldAuto, worldInterval, pulsing,
         macros, magicPhrases, cropOpen, cropSrc, cropSourceType,
         // aksi

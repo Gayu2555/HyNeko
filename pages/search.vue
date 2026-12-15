@@ -54,7 +54,7 @@ onMounted(async () => {
       />
     </div>
 
-    <div class="px-4 pt-3">
+    <div class="px-4 pt-3 lg:mx-auto lg:w-full lg:max-w-3xl">
       <template v-if="!hasQuery">
         <div class="flex items-center justify-between">
           <h2 class="font-bold">Recent Searches</h2>
